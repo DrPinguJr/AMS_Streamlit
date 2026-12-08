@@ -4,11 +4,18 @@ cd "$(dirname "$0")" || exit 1
 URL="http://localhost:8501/roster-importer"
 pause() { read -n 1 -s -r -p "Press any key to close this window."; echo; }
 
-if curl -s -o /dev/null "http://localhost:8501"; then
-  echo "Already running - opening the page."
-  open "$URL"
-  exit 0
-fi
+# Replace any older copy of this app still running on port 8501, so the newest version opens.
+for pid in $(lsof -t -nP -iTCP:8501 -sTCP:LISTEN 2>/dev/null); do
+  if ps -o command= -p "$pid" | grep -q "streamlit run app.py"; then
+    echo "Restarting the AMS Workspace that was already running..."
+    kill "$pid" 2>/dev/null
+    sleep 2
+  else
+    echo "Port 8501 is used by another program. Close it and try again."
+    pause
+    exit 1
+  fi
+done
 
 echo "Getting the latest version..."
 git pull --ff-only --quiet 2>/dev/null || echo "(Could not update from GitHub - using the copy on this Mac.)"
