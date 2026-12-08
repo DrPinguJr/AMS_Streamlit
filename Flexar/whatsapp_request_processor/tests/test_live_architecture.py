@@ -14,6 +14,9 @@ from Flexar.whatsapp_request_processor.request_engine import RequestEngine
 from Flexar.whatsapp_request_processor.test_payloads import get_payload
 
 
+APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
+
+
 def _settings(db_path: Path) -> Settings:
     return Settings(
         database_path=db_path,
@@ -79,7 +82,7 @@ def test_streamlit_reads_already_processed_state_from_sqlite(tmp_path, monkeypat
     assert client.post("/webhooks/waapi", json=_unique_payload("A", "streamlit-read")).status_code == 200
 
     st.cache_resource.clear()
-    at = AppTest.from_file("Flexar/whatsapp_request_processor/app.py", default_timeout=15)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=15)
     at.run()
 
     assert not at.exception
@@ -98,7 +101,7 @@ def test_repeated_fragment_reruns_do_not_duplicate_events_or_outbound_actions(tm
     before = api.db.get_dashboard_snapshot()["metrics"]
 
     st.cache_resource.clear()
-    at = AppTest.from_file("Flexar/whatsapp_request_processor/app.py", default_timeout=15)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=15)
     at.run()
     at.run()
 
@@ -163,7 +166,7 @@ def test_dashboard_snapshot_revision_reflects_database_changes_on_next_refresh(t
     before = db.get_dashboard_snapshot()
 
     st.cache_resource.clear()
-    at = AppTest.from_file("Flexar/whatsapp_request_processor/app.py", default_timeout=15)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=15)
     at.run()
     assert not at.exception
 
@@ -183,7 +186,7 @@ def test_pausing_visual_refresh_does_not_pause_backend_processing(tmp_path, monk
     db_path = tmp_path / "paused_refresh.db"
     client, api = _api_client(monkeypatch, db_path)
     st.cache_resource.clear()
-    at = AppTest.from_file("Flexar/whatsapp_request_processor/app.py", default_timeout=15)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=15)
     at.run()
     at.checkbox[0].check().run()
 

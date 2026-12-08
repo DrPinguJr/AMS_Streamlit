@@ -5,13 +5,15 @@ from pathlib import Path
 import pytest
 
 
+APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
+
+
 def test_streamlit_page_loads_without_tabs(tmp_path, monkeypatch) -> None:
     pytest.importorskip("streamlit.testing.v1")
     from streamlit.testing.v1 import AppTest
 
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "streamlit.db"))
-    app_path = Path("Flexar/whatsapp_request_processor/app.py")
-    at = AppTest.from_file(str(app_path), default_timeout=15)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=15)
     at.run()
     assert not at.exception
     page_text = "\n".join([*(str(item.value) for item in at.title), *(str(item.value) for item in at.markdown)])
@@ -28,7 +30,7 @@ def test_duplicate_button_does_not_crash(tmp_path, monkeypatch) -> None:
     from streamlit.testing.v1 import AppTest
 
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "streamlit_duplicate.db"))
-    at = AppTest.from_file("Flexar/whatsapp_request_processor/app.py", default_timeout=15)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=15)
     at.run()
     duplicate_buttons = [button for button in at.button if "Payload F" in button.label]
     assert duplicate_buttons

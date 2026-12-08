@@ -63,11 +63,41 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 If `.venv` is missing or broken, delete that folder and repeat the first-time
 setup commands. Your source code and app data are outside `.venv`.
 
+## Run The App On macOS
+
+Python 3.10 or newer is required (3.12 matches the GitHub workflow). The
+built-in macOS `python3` is 3.9, so install a newer one first:
+
+```bash
+brew install python@3.12
+```
+
+Then, from the project folder:
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+BLUESG_REQUIRE_LOGIN=0 .venv/bin/streamlit run app.py
+```
+
+Outside Windows the app asks for `APP_PASSWORD` by default (the Cloud login
+gate). `BLUESG_REQUIRE_LOGIN=0` turns that off for local use.
+
+## Run The Tests
+
+```bash
+.venv/bin/python -m pytest
+```
+
+`tests/test_page_smoke.py` loads every page registered in `workspace_pages.py`
+on a fresh session, so a page that crashes on first load fails the suite.
+
 ## App Groups
 
 ### Home
 
-The home page links to the main workspace sections.
+The home page links to the main workspace sections. Both the sidebar and the
+home page are built from `workspace_pages.py`; register new pages there.
 
 ### Lance Tools
 

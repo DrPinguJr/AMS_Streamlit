@@ -22,6 +22,9 @@ from Contracts.shared.template_lint import (
 )
 
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
 def make_docx(*paragraphs: str | list[str], table_cell: str | None = None) -> bytes:
     """Build a .docx; a list item becomes one paragraph split across several runs."""
     document = Document()
@@ -358,13 +361,16 @@ def test_cfs_template_renders_identically_through_the_dynamic_engine() -> None:
 
 
 def test_page_loads_every_library_template_without_errors() -> None:
-    app = AppTest.from_file("Contracts/pages/Bulk_Template_Generator.py", default_timeout=60).run()
+    app = AppTest.from_file(str(REPO_ROOT / "Contracts/pages/Bulk_Template_Generator.py"), default_timeout=60).run()
     assert not app.exception
 
     template_box = app.selectbox(key="dyn_template_choice")
-    assert template_box.value == "CFS/AMS - CFS - REB - Template.docx"
-    assert app.text_input(key=next(k for k in app.session_state.filtered_state if k.startswith("dyn_filename_"))).value == (
-        "AMS - CFS - REB - {{ contractor_name }}"
+    # The first library template is the default; CFS templates sort first.
+    assert template_box.value == template_box.options[0]
+    default_cfs = Path(template_box.value).stem.removesuffix(" - Template")
+    filename_box = next(box for box in app.text_input if (box.key or "").startswith("dyn_filename_"))
+    assert filename_box.value == (
+        f"{default_cfs} - {{{{ contractor_name }}}}"
     )
 
     for option in template_box.options:

@@ -8,6 +8,8 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+import workspace_pages
+
 
 REPOSITORY_ROOT = Path(__file__).parents[1]
 BLUESG_DIR = REPOSITORY_ROOT / "Flexar" / "BlueSG"
@@ -69,8 +71,9 @@ def test_root_entrypoint_keeps_full_navigation_behind_cloud_access() -> None:
 
     assert "require_cloud_access()" in root_source
     assert "run_bluesg_cloud_app" not in root_source
-    for navigation_group in ("Home", "Lance", "Flexar", "Contracts", "HR"):
-        assert f'"{navigation_group}"' in root_source
+    assert '"Home"' in root_source
+    for navigation_group in ("Lance", "Flexar", "Contracts", "HR"):
+        assert navigation_group in workspace_pages.SECTIONS
 
 
 def test_cloud_preflight_smoke_imports_the_deployment_stack() -> None:

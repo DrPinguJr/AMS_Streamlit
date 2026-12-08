@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import datetime
+from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
 from Contracts.generators.cfs_generator import end_of_month
 
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
 def test_cfs_end_date_defaults_to_month_end_but_preserves_manual_selection() -> None:
-    app = AppTest.from_file("Contracts/pages/CFS_Generator.py", default_timeout=30).run()
+    app = AppTest.from_file(str(REPO_ROOT / "Contracts/pages/CFS_Generator.py"), default_timeout=30).run()
     expected_default = end_of_month(datetime.date.today())
     manual_end_date = expected_default - datetime.timedelta(days=1)
 

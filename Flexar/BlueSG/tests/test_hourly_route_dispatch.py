@@ -471,3 +471,9 @@ def test_apply_manual_dispatch_edits_rejects_a_duplicated_job_on_the_board() -> 
             solver_result=solved.solver_result,
             use_onemap=False,
         )
+
+
+def test_live_shift_timeline_keeps_columns_for_empty_roster() -> None:
+    timeline = live_shift_timeline(pd.DataFrame(), datetime(2026, 7, 17, 9, 0))
+    assert timeline.empty
+    assert "Status" in timeline.columns

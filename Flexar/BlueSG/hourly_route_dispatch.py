@@ -208,6 +208,9 @@ def append_hourly_jobs(
     )
 
 
+LIVE_SHIFT_TIMELINE_COLUMNS = ["Rider", "Status", "Shift start", "Shift end", "Start zone", "Work style"]
+
+
 def live_shift_timeline(roster_df: pd.DataFrame, dispatch_at: datetime) -> pd.DataFrame:
     """Return operator-facing Active/Pending/Ended states for every roster row."""
 
@@ -245,7 +248,7 @@ def live_shift_timeline(roster_df: pd.DataFrame, dispatch_at: datetime) -> pd.Da
                 "Work style": clean_text(source.get("Work Style")),
             }
         )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=LIVE_SHIFT_TIMELINE_COLUMNS)
 
 
 def standby_riders_for_dispatch(roster_df: pd.DataFrame, dispatch_at: datetime) -> list[Rider]:

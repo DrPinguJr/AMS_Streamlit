@@ -2044,7 +2044,6 @@ with st.expander("How the route optimiser works", expanded=False):
 render_job_importer()
 
 jobs_df = st.session_state.committed_jobs.copy(deep=True)
-rider_df = riders_for_optimizer(st.session_state.committed_riders)
 file_is_valid = not jobs_df.empty and validate_staged_jobs(jobs_df).is_valid
 source_result = st.session_state.get("imported_source_data")
 if source_result is not None:
@@ -2368,7 +2367,7 @@ if optimise_clicked or optimise_new_route_clicked:
     rider_source = (
         normalise_riders(st.session_state.committed_riders)
         if OPTIMISER_VERSION == "v2"
-        else rider_df
+        else riders_for_optimizer(st.session_state.committed_riders)
     )
     rider_df_for_optimise, duplicate_rider_rows_removed = dedupe_rider_roster(rider_source)
     if duplicate_rider_rows_removed:

@@ -18,7 +18,7 @@ from Flexar.whatsapp_request_processor.runtime_support import (
 def test_repository_path_resolution() -> None:
     root = repository_root_from_launcher(Path("START AMS WHATSAPP SYSTEM.bat"))
     assert (root / "Flexar" / "whatsapp_request_processor" / "api.py").is_file()
-    assert root.name == "Lance"
+    assert root == Path(__file__).resolve().parents[3]
 
 
 def test_python_candidate_order(monkeypatch, tmp_path) -> None:

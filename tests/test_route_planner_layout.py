@@ -12,6 +12,7 @@ VIEWER = (
     / "pages"
     / "review_map_and_manually_adjust_route_assignments_page.py"
 )
+BOARD_RENDERING = BLUESG_DIR / "route_assignment_board_rendering.py"
 ROUTE_BOARD_COMPONENT = (
     BLUESG_DIR
     / "components"
@@ -85,7 +86,7 @@ def test_focus_layout_exposes_locking_reshuffle_and_three_route_colours() -> Non
     assert "focus-red-rider-access" in viewer
     assert "focus-purple-draft-connectors" in viewer
     assert "focus-rider-start-markers" in viewer
-    assert "RESHUFFLE_POOL_LANE" in viewer
+    assert "RESHUFFLE_POOL_LANE" in BOARD_RENDERING.read_text(encoding="utf-8")
 
 
 def test_rider_panel_is_wide_and_pool_has_local_reshuffle_action() -> None:
@@ -101,8 +102,8 @@ def test_rider_panel_is_wide_and_pool_has_local_reshuffle_action() -> None:
 
 
 def test_rider_headers_include_exact_start_location() -> None:
-    viewer = VIEWER.read_text(encoding="utf-8")
-    board_builder = viewer.split("def build_sortable_board", 1)[1].split("def render_route_assignment_board", 1)[0]
+    board_rendering = BOARD_RENDERING.read_text(encoding="utf-8")
+    board_builder = board_rendering.split("def build_sortable_board", 1)[1].split("def render_route_assignment_board", 1)[0]
     assert 'row.get("Start Location")' in board_builder
     assert 'Start: {starts_by_rider.get(lane)' in board_builder
 
