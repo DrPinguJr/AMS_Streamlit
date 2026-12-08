@@ -137,7 +137,7 @@ Month View is intentionally disabled.
 | "QUICKHR_ALLOW_LIVE must be a TOML boolean" | Remove the quotes: `QUICKHR_ALLOW_LIVE = false` |
 | Credentials "missing" after editing Cloud secrets | Save, then reboot the app |
 | Chrome does not start locally | Update Google Chrome; Selenium Manager fetches the matching driver (needs internet once) |
-| Chromium fails on Community Cloud | `packages.txt` installs `chromium` and `chromium-driver`. The app does not add `--no-sandbox`; if Chromium cannot start without weakening its sandbox, run locally instead |
+| Chromium fails on Community Cloud | `packages.txt` installs `chromium` and `chromium-driver` (that file must contain package names only, no comments). The app does not add `--no-sandbox`; if Chromium cannot start without weakening its sandbox, run locally instead |
 | Hosted login hits OTP / CAPTCHA / IP limits | Use the OTP box; if QuickHR blocks the hosted IP or shows a CAPTCHA, run the same app locally on your Mac |
 | Cloud deploy apt step fails | Temporarily remove the two Chromium lines (or all of `packages.txt`); offline preview still works |
 | "Approval is stale" | Inputs or selection changed after freezing; review and freeze again |
