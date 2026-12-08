@@ -4,7 +4,7 @@ A Streamlit app for generating AMS contracts and, soon, everyday HR tools.
 
 | Section | Tools |
 |---|---|
-| Contracts | CFS Contract Generator, Bulk Template Generator, Letter of Appointment, Service Agreement |
+| Contracts | One page for CFS (REB, GBTB), COS (GBTB), Letter of Appointment, Service Agreement, or any uploaded template — for one person or a whole list |
 | QuickHR | Coming soon |
 
 Every page is registered once in `workspace_pages.py`; both the sidebar and the
@@ -49,8 +49,15 @@ session, so a page that crashes on first load fails the suite.
 
 ## Contracts
 
-Templates live in `Contracts/templates/`. See `Contracts/README.md` for how the
-generators fill them.
+Templates live in `Contracts/templates/`. Each one is described in
+`Contracts/document_profiles.py` (labels, sections, defaults, and which fields
+change per person); the page in `Contracts/pages/Contract_Generator.py` is
+built from those profiles. A `<field>_words` placeholder next to `<field>` is
+filled in automatically (e.g. 3,500.00 → Three Thousand Five Hundred).
+
+To add a contract: commit the `.docx` into `Contracts/templates/<Folder>/` and
+add a `DocumentProfile` for it. `tests/test_contract_parity.py` checks the page
+produces the same text as the original dedicated generators.
 
 Contract PDF generation uses an invisible Microsoft Word instance on Windows
 and LibreOffice in headless mode on Linux (Streamlit Community Cloud). DOCX

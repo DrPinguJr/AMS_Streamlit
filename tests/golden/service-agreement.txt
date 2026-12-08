@@ -1,0 +1,122 @@
+Service Agreement for Permanent Placement Services 
+
+This is a Service Agreement (the "Agreement") between the parties as below:
+Between:
+ANTARES MANAGEMENT SERVICES PTE. LTD., incorporated in Singapore with registered office at 47 Scotts Rd, #12-01/02 Goldbell Towers, Singapore 228233, Company UEN 202527765K (hereinafter referred to as “the Agency”)
+AND
+Example Pte Ltd, incorporated in Singapore with registered office at 1 Example Avenue
+Singapore 654321, Company UEN 201912345K (hereinafter referred to as “the Client”)
+
+Terms of Agreement
+This Agreement shall commence on 1 July 2026 (the “Effective Date”) and shall remain in force, unless earlier terminated in accordance with this clause.
+
+Scope of Agreement
+The Agency shall provide permanent placement recruitment services to the Client, in accordance with the terms and conditions set out in this Agreement.
+Services include:
+Job scoping and consultation
+Candidate sourcing 
+Screening and shortlisting of suitable candidates
+Interview coordination
+Reference checks (where applicable)
+Offer management and negotiation support
+Pre-onboarding follow-up with selected candidates
+
+Placement Fees
+Upon successful placement of candidate, the placement fees will be based on the following pricing table:
+
+
+The placement fee is calculated as a percentage of the candidate’s annual gross fixed salary, quoted in Singapore Dollars (SGD), including any guaranteed 13th-month pay or fixed annual bonus, and excluding discretionary or performance-based components.
+
+
+Payment Terms, and Tax Provisions
+4.1 	An invoice will be issued on the candidate’s joining date. The Client is required to make full payment within fourteen (14) calendar days from the candidate’s first official working day.
+
+Candidate Engagement and Fee Applicability
+5.1 	The terms outlined in this service agreement apply to all candidates referred or recommended by the Agency, whose payroll responsibilities are undertaken by the Client.
+5.2 	Any engagement with a candidate introduced by the Agency, including the acceptance of resumes, conducting interviews, or otherwise evaluating a candidate shall constitute the Client’s acceptance of these Terms and Conditions. The Client shall pay the Agency the full placement fee if any of the following occurs:
+(i)	The Client first contacts the candidate, whether verbally or in writing, as a result of information provided by the Agency; or
+(ii)	The Client employs the candidate in the position for which they were submitted within twelve (12) months from the date the Agency first provided the candidate’s resume or profile; or
+(iii)	The Client employs the candidate in a different position within twelve (12) months of the Agency’s initial introduction.
+These obligations apply whether the candidate is engaged directly by the Client or indirectly through any of its subsidiaries, divisions, affiliates, related entities, or associated companies.
+
+
+Service Guarantee
+6.1   The guarantee period shall commence from the candidate’s first reporting day, as stated in the appointment letter. 
+6.2	If a placed candidate resigns or is terminated due to misconduct within the applicable guarantee period, the Agency will provide one (1) free replacement for the same position, subject to:
+Full payment of the original placement fee within the stipulated period from the date of invoice.
+To activate the replacement guarantee, the Customer must submit a written request to the Agency within seven (7) calendar days of the employment termination notification.
+6.3 	If the Customer does not require a replacement, or if the Agency is unable to provide a suitable replacement within three (3) months of the termination notification, the Agency will provide a 30% refund of the placement fee in the form of a credit note, provided that the termination occurred due to circumstances beyond the candidate's reasonable control. Such qualifying circumstances include, but are not limited to:
+Organizational restructuring, redundancy, or workforce reduction initiatives
+Material changes in business direction that eliminate or fundamentally alter the position
+Relocation of the role to another geography where the candidate cannot reasonably relocate
+Budget cuts, cost-saving measures, or project cancellations affecting the position
+Serious medical or health conditions preventing the candidate from fulfilling job responsibilities
+Critical family emergencies requiring the candidate's immediate and sustained attention
+6.4	The replacement will be provided based on the original job requirements as previously communicated by the Client to the Agency.
+6.5	This replacement guarantee shall not apply in cases where the originally placed candidate is terminated due to organizational restructuring, changes in business direction, or redundancy within the Client’s operations. The guarantee is void if the candidate is subsequently transferred to, or engaged by, any subsidiary, related, or associated entity of the Client.
+6.6	Only one (1) replacement candidate will be provided under the terms of this guarantee. The replacement candidate will not be subject to any further guarantee period.
+6.7	If a replacement candidate is successfully placed, the Agency will issue 100% credit against the original invoice and raise a new invoice based on the monthly or annual salary offered to the replacement candidate.
+6.8	No further replacement shall be provided if the replacement candidate leaves, except under a new and separate agreement.
+
+Exclusion of Liability
+7.1    The Agency shall not be liable for any indirect, incidental, or consequential damages, including loss of profits, revenue, or business opportunities, arising out of or in connection with its services.
+7.2    The Agency’s total liability for direct damages shall not exceed the fees paid by the Client to the Agency in the twelve (12) months preceding the event giving rise to the claim.
+7.3    Nothing in this Agreement shall exclude or limit liability for fraud, gross negligence, willful misconduct, or breach of statutory obligations.
+Confidentiality & Data Protection
+8.1 	Both parties agree to maintain strict confidentiality of all information exchanged during the engagement, including candidate details, business operations, and proprietary information.
+8.2 	Both the Agency and the Client shall handle all personal data in accordance with applicable data protection laws, including but not limited to the Singapore Personal Data Protection Act (PDPA) and the relevant data protection legislation of India. Each party shall take reasonable measures to ensure that all candidate and business information exchanged under this Agreement is kept secure and used solely for the purposes of fulfilling this Agreement.
+Non-Solicitation
+9.1	During the term of this Agreement and for twelve (12) months thereafter, the Client shall not directly employ or solicit any employees, subcontractors, or representatives of the Agency without prior written consent.
+Termination
+10.1	Either party may terminate this Agreement by providing the other party with thirty (30) days’ prior written notice. Termination of this Agreement shall not affect any rights, obligations, or liabilities accrued by either party prior to the effective date of termination, including any breach of these Terms and Conditions.
+10.2 In the event of termination by the Client:                                                                                                                                                                        (i) all Placement fees and staged payments already invoiced or accrued prior to the effective date of termination shall remain payable and non-refundable.
+(ii) any Candidate introduced by the Agency who is employed by the Client or any related entity within twelve (12) months from the effective date of termination shall be deemed a successful placement and subject to the Placement Fee in accordance with this Agreement.
+
+Dispute Resolution
+10.1	This Agreement shall be governed by the laws of Singapore.
+10.2	Any dispute arising under this Agreement shall first be referred to mediation. If unresolved, the matter shall be submitted to the Singapore International Arbitration Centre (SIAC) in accordance with its rules.
+
+Entire Agreement
+This document constitutes the entire agreement between the parties and supersedes all prior proposals, understandings, and communications.
+Any amendments must be made in writing and signed by authorised representatives of both parties.
+
+__________________________________________________________________________________________
+
+
+
+
+
+Signed for and on behalf of:
+ANTARES MANAGEMENT SERVICES PTE. LTD.
+
+
+
+_________________________________
+Name: Lance 
+Title: Director
+Date: 1 July 2026
+
+
+Example Pte Ltd
+
+
+
+_________________________________
+Name: Alex Tan
+Title: CEO
+Date: 1 July 2026
+Monthly Salary
+Placement Fee
+Guarantee* 
+Up to S$3,000
+One month salary
+30 days
+S$3,001 to S$6,000
+One month salary
+60 days
+S$6,001 to S$10,000
+One month salary
+90 days
+Above S$10,000
+One month salary
+90 days

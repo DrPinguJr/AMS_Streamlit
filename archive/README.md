@@ -9,6 +9,9 @@ root `requirements.txt`.
 | `Flexar/` | BlueSG vehicle route optimiser, hourly optimiser, route planner, WhatsApp request processor |
 | `Lance/` | TenderBoard scraper, Sesami, Recruitment Tracker, PDF→Word converter, WhatsApp monitor |
 | `tests/` | Root-level tests for the BlueSG route planner/optimiser |
+| `Contracts/pages/` | The four separate contract pages, replaced by `Contracts/pages/Contract_Generator.py` |
+| `Contracts/generators/` | The dedicated CFS, LOA and Service Agreement generators (their output is frozen in `tests/golden/`) |
+| `Contracts/tests/`, `Contracts/README.md` | Tests and guide for those older pages and generators |
 | `github-workflows/` | The TenderBoard daily email workflow (was already disabled on GitHub) |
 | `docs/` | The "AMS Repository Snapshot" Obsidian notes and vault settings |
 | `requirements.txt` | The full dependency list from before the archive |

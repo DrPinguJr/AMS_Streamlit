@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from Contracts.document_profiles import PROFILES
 from workspace_pages import HOME_PAGE, SECTIONS, all_pages
 
 
@@ -28,7 +29,9 @@ def test_home_renders_every_section_through_app_navigation(monkeypatch) -> None:
     subheaders = " ".join(header.value for header in app.subheader)
     for section in SECTIONS:
         assert section.name in subheaders
-    assert len(app.get("page_link")) == len(all_pages()) - 1
+    # One card per contract type plus "Upload your own", then one per other page.
+    other_pages = [page for page in all_pages() if page not in (HOME_PAGE, *SECTIONS[0].pages)]
+    assert len(app.get("page_link")) == len(PROFILES) + 1 + len(other_pages)
 
 
 @pytest.mark.parametrize("page", [page.path for page in all_pages() if page != HOME_PAGE])

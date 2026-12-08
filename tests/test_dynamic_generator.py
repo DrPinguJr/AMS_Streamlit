@@ -8,10 +8,10 @@ from zipfile import ZipFile
 import pandas as pd
 import pytest
 from docx import Document
-from streamlit.testing.v1 import AppTest
 
-from Contracts.generators import cfs_generator
+from Contracts.generators.cfs_layout import apply_cfs_pagination
 from Contracts.generators import dynamic_generator as dg
+from Contracts.shared.pdf_utils import DocxToPdfConversionError
 from Contracts.shared.template_lint import (
     SEVERITY_ERROR,
     SEVERITY_INFO,
@@ -22,7 +22,7 @@ from Contracts.shared.template_lint import (
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+CFS_TEMPLATE = dg.TEMPLATES_DIR / "CFS" / "AMS - CFS - REB - Template.docx"
 
 
 def make_docx(*paragraphs: str | list[str], table_cell: str | None = None) -> bytes:
@@ -133,7 +133,7 @@ def test_logic_and_expression_tags_are_left_unchanged() -> None:
 
 
 def test_cfs_template_is_clean() -> None:
-    prepared = prepare_template(cfs_generator.CFS_TEMPLATE_PATH.read_bytes())
+    prepared = prepare_template(CFS_TEMPLATE.read_bytes())
 
     assert prepared.issues == ()
     assert [f.name for f in prepared.fields] == [
@@ -282,7 +282,7 @@ def test_filename_pattern() -> None:
 def test_library_lists_committed_templates() -> None:
     labels = [dg.library_label(path) for path in dg.list_library_templates()]
     assert "CFS/AMS - CFS - REB - Template.docx" in labels
-    assert dg.post_processor_for("AMS - CFS - REB - Template.docx") is cfs_generator._apply_cfs_pagination
+    assert dg.post_processor_for("AMS - CFS - REB - Template.docx") is apply_cfs_pagination
 
 
 # --------------------------------------------------------------------------- #
@@ -298,7 +298,7 @@ class ProgressRecorder:
         self.updates.append((value, text))
 
 
-def test_bulk_batch_keeps_successes_after_a_row_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_batch_keeps_successes_after_a_row_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     prepared = prepare_template(make_docx("Contract for {{ Full Name }}"))
     settings = [dg.FieldSetting("full_name", "Full Name", dg.TYPE_TEXT, shared=False)]
     rows = [
@@ -306,73 +306,58 @@ def test_bulk_batch_keeps_successes_after_a_row_failure(monkeypatch: pytest.Monk
         dg.RowContext(2, "Broken", {"full_name": "{bad}}"}),
         dg.RowContext(3, "Same Name", {"full_name": "Same Name"}),
     ]
-    row_directories: list[Path] = []
+    conversions: list[list[Path]] = []
 
-    def fake_convert(docx_path: Path, output_directory: Path) -> Path:
-        assert "Contract for" in paragraph_texts(Path(docx_path).read_bytes())[0]
-        row_directories.append(Path(output_directory))
-        pdf_path = Path(output_directory) / f"{Path(docx_path).stem}.pdf"
-        pdf_path.write_bytes(b"%PDF-fake")
-        return pdf_path
+    def fake_convert(docx_paths: list[Path], output_directory: Path) -> list[Path]:
+        conversions.append(list(docx_paths))
+        results = []
+        for docx_path in docx_paths:
+            assert "Contract for" in paragraph_texts(Path(docx_path).read_bytes())[0]
+            pdf_path = Path(output_directory) / f"{Path(docx_path).stem}.pdf"
+            pdf_path.write_bytes(b"%PDF-fake")
+            results.append(pdf_path)
+        return results
 
-    monkeypatch.setattr(dg, "convert_docx_to_pdf", fake_convert)
+    monkeypatch.setattr(dg, "convert_docx_files_to_pdf", fake_convert)
     progress = ProgressRecorder()
 
-    result = dg.build_dynamic_bulk_batch(prepared, rows, "Contract - {{ Full Name }}", settings, progress)
+    result = dg.generate_contracts(prepared, rows, "Contract - {{ Full Name }}", settings, progress)
 
-    assert result.successful_count == 2
+    assert len(conversions) == 1, "every PDF should come from a single converter launch"
+    assert [f.name for f in result.files] == ["Contract - Same Name.pdf", "Contract - Same Name (2).pdf"]
     assert [f.row_number for f in result.failures] == [2]
     assert "Leftover template text" in result.failures[0].message
-    with ZipFile(BytesIO(result.zip_bytes)) as archive:
+    with ZipFile(BytesIO(result.zip_bytes())) as archive:
         assert archive.namelist() == ["Contract - Same Name.pdf", "Contract - Same Name (2).pdf"]
     assert progress.updates[-1][0] == 1
-    assert all(not directory.exists() for directory in row_directories)
+    assert all(not path.parent.exists() for path in conversions[0])
 
 
-def test_cfs_template_renders_identically_through_the_dynamic_engine() -> None:
-    """The bulk page must produce the same contract text as the existing CFS page."""
-    context = cfs_generator.build_contract_context(
-        agreement_date=datetime.date(2026, 7, 1),
-        contractor_name="Jane Tan",
-        nric="s1234567a",
-        residential_address="1 Example Street",
-        start_date=datetime.date(2026, 7, 1),
-        end_date=datetime.date(2026, 7, 31),
-        service_start_time=datetime.time(14, 0),
-        service_end_time=datetime.time(17, 0),
-        service_fee=20,
-    )
-    expected = cfs_generator.generate_cfs_docx(context).getvalue()
+def test_a_failed_conversion_only_fails_that_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    prepared = prepare_template(make_docx("Contract for {{ Full Name }}"))
+    settings = [dg.FieldSetting("full_name", "Full Name", dg.TYPE_TEXT, shared=False)]
+    rows = [dg.RowContext(n, name, {"full_name": name}) for n, name in [(1, "Ann"), (2, "Ben")]]
 
-    prepared = prepare_template(cfs_generator.CFS_TEMPLATE_PATH.read_bytes())
-    actual = dg.render_contract_docx(
-        prepared, context, dg.post_processor_for(cfs_generator.CFS_TEMPLATE_PATH.name)
-    )
+    def fake_convert(docx_paths: list[Path], output_directory: Path) -> list:
+        good = Path(output_directory) / "good.pdf"
+        good.write_bytes(b"%PDF-fake")
+        return [good, DocxToPdfConversionError("LibreOffice could not convert contract_2.docx")]
 
-    assert paragraph_texts(actual) == paragraph_texts(expected)
-    expected_breaks = [p.paragraph_format.page_break_before for p in Document(BytesIO(expected)).paragraphs]
-    actual_breaks = [p.paragraph_format.page_break_before for p in Document(BytesIO(actual)).paragraphs]
-    assert actual_breaks == expected_breaks
+    monkeypatch.setattr(dg, "convert_docx_files_to_pdf", fake_convert)
+    result = dg.generate_contracts(prepared, rows, "{{ Full Name }}", settings)
+
+    assert [f.name for f in result.files] == ["Ann.pdf"]
+    assert [(f.identifier, f.exception_type) for f in result.failures] == [("Ben", "DocxToPdfConversionError")]
 
 
-# --------------------------------------------------------------------------- #
-# Page
-# --------------------------------------------------------------------------- #
+def test_word_output_skips_pdf_conversion(monkeypatch: pytest.MonkeyPatch) -> None:
+    prepared = prepare_template(make_docx("Contract for {{ Full Name }}"))
+    settings = [dg.FieldSetting("full_name", "Full Name", dg.TYPE_TEXT, shared=False)]
+    monkeypatch.setattr(dg, "convert_docx_files_to_pdf", lambda *args: pytest.fail("should not convert"))
 
-
-def test_page_loads_every_library_template_without_errors() -> None:
-    app = AppTest.from_file(str(REPO_ROOT / "Contracts/pages/Bulk_Template_Generator.py"), default_timeout=60).run()
-    assert not app.exception
-
-    template_box = app.selectbox(key="dyn_template_choice")
-    # The first library template is the default; CFS templates sort first.
-    assert template_box.value == template_box.options[0]
-    default_cfs = Path(template_box.value).stem.removesuffix(" - Template")
-    filename_box = next(box for box in app.text_input if (box.key or "").startswith("dyn_filename_"))
-    assert filename_box.value == (
-        f"{default_cfs} - {{{{ contractor_name }}}}"
+    result = dg.generate_contracts(
+        prepared, [dg.RowContext(1, "Ann", {"full_name": "Ann"})], "{{ Full Name }}", settings, output_format=dg.OUTPUT_DOCX
     )
 
-    for option in template_box.options:
-        app.selectbox(key="dyn_template_choice").set_value(option).run()
-        assert not app.exception, option
+    assert [f.name for f in result.files] == ["Ann.docx"]
+    assert paragraph_texts(result.files[0].data) == ["Contract for Ann"]

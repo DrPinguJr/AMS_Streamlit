@@ -258,53 +258,72 @@ def _validate_pdf_output(expected_pdf: Path, converter: str) -> None:
         )
 
 
-def _convert_docx_to_pdf_with_word(source: Path, output_dir: Path) -> Path:
-    expected_pdf = _expected_pdf_path(source, output_dir)
-    _remove_existing_pdf(expected_pdf)
+# One converter launch per batch: starting Word or LibreOffice takes seconds,
+# converting each extra document afterwards is comparatively quick.
+ConversionResult = Path | DocxToPdfConversionError
 
+
+def _validated(expected_pdf: Path, converter: str) -> ConversionResult:
+    try:
+        _validate_pdf_output(expected_pdf, converter)
+    except DocxToPdfConversionError as exc:
+        return exc
+    return expected_pdf
+
+
+def _convert_with_word(sources: list[Path], output_dir: Path) -> list[ConversionResult]:
     pythoncom, word_client = _load_word_automation()
+    results: list[ConversionResult] = []
     word = None
-    document = None
     pythoncom.CoInitialize()
     try:
-        word = word_client.DispatchEx("Word.Application")
-        word.Visible = False
-        word.DisplayAlerts = 0
-        document = word.Documents.Open(
-            str(source),
-            ReadOnly=True,
-            AddToRecentFiles=False,
-            Visible=False,
-        )
-        document.ExportAsFixedFormat(str(expected_pdf), 17)
-    except Exception as exc:
-        raise DocxToPdfConversionError(
-            f"Microsoft Word could not convert {source.name}: {type(exc).__name__}: {exc}"
-        ) from exc
-    finally:
-        if document is not None:
+        try:
+            word = word_client.DispatchEx("Word.Application")
+            word.Visible = False
+            word.DisplayAlerts = 0
+        except Exception as exc:
+            error = DocxToPdfConversionError(f"Microsoft Word could not start: {type(exc).__name__}: {exc}")
+            return [error for _ in sources]
+
+        for source in sources:
+            expected_pdf = _expected_pdf_path(source, output_dir)
+            document = None
             try:
-                document.Close(False)
-            except Exception:
-                pass
+                _remove_existing_pdf(expected_pdf)
+                document = word.Documents.Open(
+                    str(source),
+                    ReadOnly=True,
+                    AddToRecentFiles=False,
+                    Visible=False,
+                )
+                document.ExportAsFixedFormat(str(expected_pdf), 17)
+            except Exception as exc:
+                results.append(
+                    DocxToPdfConversionError(
+                        f"Microsoft Word could not convert {source.name}: {type(exc).__name__}: {exc}"
+                    )
+                )
+                continue
+            finally:
+                if document is not None:
+                    try:
+                        document.Close(False)
+                    except Exception:
+                        pass
+            results.append(_validated(expected_pdf, WORD_CONVERTER_NAME))
+    finally:
         if word is not None:
             try:
                 word.Quit(False)
             except Exception:
                 pass
         pythoncom.CoUninitialize()
-
-    _validate_pdf_output(expected_pdf, WORD_CONVERTER_NAME)
-    return expected_pdf
+    return results
 
 
-def _convert_docx_to_pdf_with_libreoffice(
-    source: Path,
-    output_dir: Path,
-    executable: str,
-) -> Path:
-    expected_pdf = _expected_pdf_path(source, output_dir)
-    _remove_existing_pdf(expected_pdf)
+def _convert_with_libreoffice(sources: list[Path], output_dir: Path, executable: str) -> list[ConversionResult]:
+    for source in sources:
+        _remove_existing_pdf(_expected_pdf_path(source, output_dir))
 
     command = [
         executable,
@@ -316,8 +335,10 @@ def _convert_docx_to_pdf_with_libreoffice(
         "pdf",
         "--outdir",
         str(output_dir),
-        str(source),
+        *(str(source) for source in sources),
     ]
+    names = sources[0].name if len(sources) == 1 else f"{len(sources)} documents"
+    failure: DocxToPdfConversionError | None = None
     try:
         result = subprocess.run(
             command,
@@ -325,38 +346,31 @@ def _convert_docx_to_pdf_with_libreoffice(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            timeout=120,
+            timeout=120 + 20 * (len(sources) - 1),
         )
     except OSError as exc:
-        raise DocxToPdfConversionError(
-            f"LibreOffice could not start: {type(exc).__name__}: {exc}"
-        ) from exc
+        failure = DocxToPdfConversionError(f"LibreOffice could not start: {type(exc).__name__}: {exc}")
     except subprocess.TimeoutExpired:
-        raise DocxToPdfConversionError(
-            f"LibreOffice timed out while converting {source.name}."
-        )
+        failure = DocxToPdfConversionError(f"LibreOffice timed out while converting {names}.")
+    else:
+        if result.returncode != 0:
+            details = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part and part.strip())
+            failure = DocxToPdfConversionError(
+                f"LibreOffice could not convert {names}: {details or f'exit code {result.returncode}'}"
+            )
 
-    if result.returncode != 0:
-        details = "\n".join(
-            part.strip()
-            for part in (result.stdout, result.stderr)
-            if part and part.strip()
-        )
-        if not details:
-            details = f"exit code {result.returncode}"
-        raise DocxToPdfConversionError(
-            f"LibreOffice could not convert {source.name}: {details}"
-        )
-
-    _validate_pdf_output(expected_pdf, LIBREOFFICE_CONVERTER_NAME)
-    return expected_pdf
+    results: list[ConversionResult] = []
+    for source in sources:
+        expected_pdf = _expected_pdf_path(source, output_dir)
+        # Keep any PDFs a failed run still produced; report the run's error for the rest.
+        if failure is not None and not expected_pdf.is_file():
+            results.append(failure)
+        else:
+            results.append(_validated(expected_pdf, LIBREOFFICE_CONVERTER_NAME))
+    return results
 
 
-def convert_docx_to_pdf(
-    docx_path: str | Path,
-    output_directory: str | Path | None = None,
-) -> Path:
-    """Convert one DOCX to PDF through Microsoft Word or LibreOffice."""
+def _resolve_docx(docx_path: str | Path) -> Path:
     source = Path(docx_path).expanduser().resolve()
     if not source.exists():
         raise FileNotFoundError(f"DOCX file was not found: {source}")
@@ -364,12 +378,25 @@ def convert_docx_to_pdf(
         raise ValueError(f"DOCX path is not a file: {source}")
     if source.suffix.lower() != ".docx":
         raise ValueError(f"Expected a .docx file, received: {source.name}")
+    return source
 
-    output_dir = (
-        Path(output_directory).expanduser().resolve()
-        if output_directory is not None
-        else source.parent
-    )
+
+def convert_docx_files_to_pdf(
+    docx_paths: list[str | Path],
+    output_directory: str | Path,
+) -> list[ConversionResult]:
+    """Convert several DOCX files with a single Word/LibreOffice launch.
+
+    Returns one entry per input, in order: the PDF path, or the error for that
+    file. Input files must have distinct names.
+    """
+    sources = [_resolve_docx(path) for path in docx_paths]
+    if len({source.stem.casefold() for source in sources}) != len(sources):
+        raise ValueError("DOCX files converted together must have distinct names.")
+    if not sources:
+        return []
+
+    output_dir = Path(output_directory).expanduser().resolve()
     if output_dir.exists() and not output_dir.is_dir():
         raise ValueError(f"PDF output directory is not a directory: {output_dir}")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -377,14 +404,20 @@ def convert_docx_to_pdf(
     status = get_pdf_converter_status()
     if not status.available:
         raise PdfConverterUnavailableError(status.error or MISSING_PDF_CONVERTER_MESSAGE)
-
     if status.converter == WORD_CONVERTER_NAME:
-        return _convert_docx_to_pdf_with_word(source, output_dir)
+        return _convert_with_word(sources, output_dir)
     if status.converter == LIBREOFFICE_CONVERTER_NAME and status.executable:
-        return _convert_docx_to_pdf_with_libreoffice(
-            source,
-            output_dir,
-            status.executable,
-        )
-
+        return _convert_with_libreoffice(sources, output_dir, status.executable)
     raise PdfConverterUnavailableError(status.error or MISSING_PDF_CONVERTER_MESSAGE)
+
+
+def convert_docx_to_pdf(
+    docx_path: str | Path,
+    output_directory: str | Path | None = None,
+) -> Path:
+    """Convert one DOCX to PDF through Microsoft Word or LibreOffice."""
+    source = _resolve_docx(docx_path)
+    (result,) = convert_docx_files_to_pdf([source], output_directory or source.parent)
+    if isinstance(result, Exception):
+        raise result
+    return result

@@ -582,7 +582,7 @@ def _discover_fields(
 def find_leftover_template_text(docx_bytes: bytes, allowed_literals: Iterable[str] = ()) -> list[str]:
     """Return brace text still present in a rendered document.
 
-    Catches what ``ensure_no_unresolved_placeholders`` misses, such as a
+    Catches what a plain ``{{``/``}}`` search misses, such as a
     single-brace ``{name}}`` that Jinja silently printed. Text the user chose to
     keep as written is ignored.
     """
