@@ -143,7 +143,21 @@ function openPopup(id, day) {
 function closePopup() { const p = document.getElementById("popup"); if (p) p.remove(); }
 
 // By default every employee row is shown when the page opens; "?filtered" starts with none shown.
-if (!location.search.includes("filtered")) { state.shown = new Set(state.employees.map(e => e.id)); }
+// "?slow" adds 40 filler staff and loads the rows in batches, like the real page loading slowly.
+if (location.search.includes("slow")) {
+  const fillers = Array.from({length: 40}, (_, i) => ({id: "FIL_" + String(i).padStart(3, "0"), name: "Filler Person " + i}));
+  state.employees = [...fillers, ...state.employees];
+  let loaded = 0;
+  const batch = () => {
+    loaded += 10;
+    state.employees.slice(0, loaded).forEach(e => state.shown.add(e.id));
+    renderBody();
+    if (loaded < state.employees.length) setTimeout(batch, 400);
+  };
+  setTimeout(batch, 800);
+} else if (!location.search.includes("filtered")) {
+  state.shown = new Set(state.employees.map(e => e.id));
+}
 renderHeader(); renderBody();
 </script>
 </body>

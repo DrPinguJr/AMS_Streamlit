@@ -16,7 +16,7 @@ from QuickHR.roster_importer.approval import freeze, inputs_digest, workbook_dig
 from QuickHR.roster_importer.browser import has_display
 from QuickHR.roster_importer.config import load_config
 from QuickHR.roster_importer.export import to_xlsx
-from QuickHR.roster_importer.identity import Alias, Resolver, load_directory_csv
+from QuickHR.roster_importer.identity import Alias, Resolver, load_directory_csv, read_workbook_map
 from QuickHR.roster_importer.journal import JOURNAL_DIR, Journal
 from QuickHR.roster_importer.parser import default_sheet, list_sheets, parse_workbook, year_from_sheet_name
 from QuickHR.roster_importer.planner import BLOCKED, build_plan
@@ -124,9 +124,19 @@ directory = ss("directory") or (local_store.load_staff() if LOCAL else None)
 aliases: list[Alias] = ss("aliases") if ss("aliases") is not None else (local_store.load_aliases() if LOCAL else [])
 put("directory", directory)
 put("aliases", aliases)
+workbook_map = read_workbook_map(wb_bytes)  # an "Employee Map" sheet in the roster: name -> employee ID
+saved_names = {a.source_name.casefold() for a in aliases}
+all_aliases = [*aliases, *(a for a in workbook_map if a.source_name.casefold() not in saved_names)]
 
-step("② Staff list" + (" ✓" if directory else ""))
-c1, c2 = st.columns([1, 1])
+resolver = Resolver(directory, all_aliases)
+plan = build_plan(parsed, resolver, DEFAULT_DATE_RULES, {}, company_id or "unset")
+unresolved_names = sorted({r.names[0] for r in plan.review if r.category in ("UNRESOLVED", "AMBIGUOUS", "INVALID_ALIAS")})
+
+step("② Staff IDs" + (" ✓" if not unresolved_names else ""))
+if workbook_map:
+    st.caption(f"Using the **Employee Map** sheet in your roster for {len(workbook_map)} people "
+               "(found in QuickHR by their ID).")
+c1, c2 = st.columns([1, 1]) if unresolved_names or not workbook_map else (st.expander("Staff list (optional)"), st.container())
 with c1:
     can_browse = LOCAL and config.has_credentials and bool(company_id) and not job_active()
     if st.button("Load staff list from QuickHR" if not directory else "Reload staff list from QuickHR",
@@ -156,10 +166,6 @@ with c2:
             except ValueError as exc:
                 st.error(str(exc))
 
-resolver = Resolver(directory, aliases)
-plan = build_plan(parsed, resolver, DEFAULT_DATE_RULES, {}, company_id or "unset")
-unresolved_names = sorted({r.names[0] for r in plan.review if r.category in ("UNRESOLVED", "AMBIGUOUS", "INVALID_ALIAS")})
-
 if directory and unresolved_names:
     st.markdown(f"**{len(unresolved_names)} name(s) in the roster don't match QuickHR exactly.** "
                 "Pick the right person for each (leave blank to skip them). This is remembered next time.")
@@ -178,9 +184,11 @@ if directory and unresolved_names:
         if LOCAL:
             local_store.save_aliases(new)
         st.rerun()
-elif not directory:
-    st.info("Load the staff list once so the app knows everyone's QuickHR ID.")
-    st.stop()
+elif unresolved_names:
+    st.info(f"{len(unresolved_names)} name(s) have no QuickHR ID yet. Load the staff list once "
+            "(or add an 'Employee Map' sheet with name and employee_id to the roster).")
+    if not plan.ready:
+        st.stop()
 
 # --- 3. Check and go -------------------------------------------------------------------------------------
 step("③ Put the shifts into QuickHR")
@@ -227,7 +235,7 @@ confirm = st.checkbox(f"Yes, add these {len(write_set)} shifts to {S.COMPANY_NAM
 
 
 def start(mode: str) -> None:
-    digest = inputs_digest(ss("wb_sha"), sheet, int(year), directory, aliases, DEFAULT_DATE_RULES, {}, company_id,
+    digest = inputs_digest(ss("wb_sha"), sheet, int(year), directory, all_aliases, DEFAULT_DATE_RULES, {}, company_id,
                            [a.key for a in write_set])
     approval = freeze(digest, company_id, [a.key for a in write_set],
                       sorted({a.day.isoformat() for a in write_set if rule_for(a.day, DEFAULT_DATE_RULES).kind.value != "STANDARD"}))

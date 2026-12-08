@@ -90,9 +90,26 @@ def test_conflicting_aliases_are_rejected() -> None:
     assert resolver.resolve("X").status == "INVALID_ALIAS"
 
 
-def test_alias_without_directory_needs_the_quickhr_name() -> None:
-    assert Resolver(None, [Alias("Alice", "1")]).resolve("Alice").status == "INVALID_ALIAS"
-    assert Resolver(None, [Alias("Alice", "1", "Alice Example")]).resolve("Alice").matched_name == "Alice Example"
+def test_alias_without_quickhr_name_matches_by_id_only() -> None:
+    by_id = Resolver(None, [Alias("Alice", "1")]).resolve("Alice")
+    assert (by_id.status, by_id.staff_id, by_id.name_checked) == ("ALIAS", "1", False)
+    named = Resolver(None, [Alias("Alice", "1", "Alice Example")]).resolve("Alice")
+    assert named.matched_name == "Alice Example" and named.name_checked
+
+
+def test_employee_map_sheet_in_the_roster_is_read() -> None:
+    from QuickHR.roster_importer.identity import read_workbook_map
+    from QuickHR.roster_importer.synthetic import build_roster
+
+    wb = openpyxl.load_workbook(io.BytesIO(build_roster({"F5": "Alice"})))
+    sheet = wb.create_sheet("Employee Map")
+    sheet.append(["name", "employee_id"])
+    sheet.append(["Alice", "SYN_001"])
+    sheet.append(["Bala", 1234.0])
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    assert read_workbook_map(buffer.getvalue()) == [Alias("Alice", "SYN_001"), Alias("Bala", "1234")]
+    assert read_workbook_map(build_roster({})) == []
 
 
 def test_alias_csv_round_trip() -> None:

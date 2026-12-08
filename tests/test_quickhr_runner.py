@@ -316,3 +316,35 @@ def test_checkpoint_round_trip_marks_in_flight_unknown(one_item) -> None:
     assert restored.needs_reconcile([one_item[0].key]) == [one_item[0].key]
     with pytest.raises(ValueError):
         Journal.from_json(journal.to_json(), "sel_other")
+
+
+def test_id_only_mapping_checks_the_popup_against_the_name_quickhr_shows() -> None:
+    from QuickHR.roster_importer.identity import Alias, Directory
+
+    _, plan = plan_for({"F5": "Lancey"}, aliases=[Alias("Lancey", "SYN_777")], directory_obj=Directory())
+    (item,) = plan.ready
+    assert item.staff_id == "SYN_777" and not item.name_checked
+
+    class IdOnlySite(FakeSite):
+        def read_cards(self, staff_id, name, day):
+            assert name == ""  # found by staff ID only
+            return super().read_cards(staff_id, name, day)
+
+        def known_name(self, staff_id):
+            return "Lancey Real Name"
+
+        def popup_state(self):
+            state = super().popup_state()
+            return replace(state, heading=f"Lancey Real Name Schedule for {item.day:%a, %d %b}")
+
+    site = IdOnlySite()
+    progress, _ = run(site, plan.ready)
+    assert statuses(progress, plan.ready) == ["ASSIGNED_VERIFIED"] and site.clicks == 1
+
+    class UnknownName(IdOnlySite):
+        def known_name(self, staff_id):
+            return ""
+
+    site = UnknownName()
+    progress, _ = run(site, plan.ready)
+    assert statuses(progress, plan.ready) == ["FAILED"] and site.clicks == 0

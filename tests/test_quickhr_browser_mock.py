@@ -53,7 +53,7 @@ def server():
     httpd.shutdown()
 
 
-@pytest.fixture(params=["rows shown", "?filtered"])
+@pytest.fixture(params=["rows shown", "?filtered", "?slow"])
 def site_factory(server, request):
     from QuickHR.roster_importer.browser import SeleniumQuickHRSite
 
@@ -64,6 +64,8 @@ def site_factory(server, request):
         site = SeleniumQuickHRSite(company_id=COMPANY, headless=True, wait_seconds=8,
                                    base_url=server + "/", schedule_url=server + "/timesheet-module/schedule/" + query)
         site.step_pause = 0.05
+        site.rows_settle = 0.5
+        site.empty_timeout = 2
         original_quit = site.quit
 
         def keep_state_then_quit():
@@ -119,6 +121,18 @@ def test_discovery_reads_the_picker(site_factory) -> None:
     progress = Progress()
     directory = run_discovery(site_factory, "operator@example.test", "x", COMPANY, progress, queue.Queue())
     assert progress.state == "DONE", progress.message
-    assert directory.source.startswith("QuickHR schedule page" if site_factory.query == "" else "QuickHR employee picker")
-    assert {(e.staff_id, e.name) for e in directory.employees} == {
-        ("SYN_005", "Evan Fixture"), ("SYN_001", "Alice Example"), ("SYN_002", "Bala Sample")}
+    expected = "QuickHR employee picker" if site_factory.query == "?filtered" else "QuickHR schedule page"
+    assert directory.source.startswith(expected)
+    assert {("SYN_005", "Evan Fixture"), ("SYN_001", "Alice Example"), ("SYN_002", "Bala Sample")} <= {
+        (e.staff_id, e.name) for e in directory.employees}
+
+
+def test_employee_map_by_id_only_on_a_slow_page(site_factory) -> None:
+    from QuickHR.roster_importer.identity import Alias, Directory
+
+    if site_factory.query != "?slow":
+        pytest.skip("covered by the slow-loading page")
+    # The roster says "Ev"; the Employee Map gives only the ID. QuickHR shows "Evan Fixture" on that row.
+    _, plan = plan_for({"F5": "Ev"}, aliases=[Alias("Ev", "SYN_005")], directory_obj=Directory())
+    progress = run(site_factory, plan.ready)
+    assert [progress.results[i.key][0] for i in plan.ready] == ["ASSIGNED_VERIFIED"], (progress.results, progress.log[-8:])

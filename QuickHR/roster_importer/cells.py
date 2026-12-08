@@ -154,10 +154,14 @@ def expected_heading(name: str, day: date) -> str:
     return f"{name} Schedule for {day:%a, %d %b}"
 
 
-def popup_problems(state: PopupState, item: PlannedAssignment) -> list[str]:
+def popup_problems(state: PopupState, item: PlannedAssignment, name: str | None = None) -> list[str]:
+    """``name`` is the QuickHR display name; defaults to the planned matched name."""
     problems = []
-    if key(state.heading) != key(expected_heading(item.matched_name, item.day)):
-        problems.append(f"popup heading {state.heading!r} is not {expected_heading(item.matched_name, item.day)!r}")
+    name = item.matched_name if name is None else name
+    if not name:
+        problems.append("QuickHR name for this staff ID is unknown")
+    elif key(state.heading) != key(expected_heading(name, item.day)):
+        problems.append(f"popup heading {state.heading!r} is not {expected_heading(name, item.day)!r}")
     if key(state.selected_label) != key(item.label):
         problems.append(f"selected template {state.selected_label!r} is not {item.label!r}")
     if to_hhmm(state.in_time) != item.start or to_hhmm(state.out_time) != item.end:

@@ -57,6 +57,7 @@ class Resolution:
     matched_name: str = ""
     reason: str = ""
     suggestions: tuple[str, ...] = ()
+    name_checked: bool = True  # False: QuickHR name unknown, match by staff ID only
 
     @property
     def resolved(self) -> bool:
@@ -159,9 +160,8 @@ def validate_aliases(aliases: list[Alias], directory: Directory | None) -> tuple
                 problems[k] = f"alias name '{name}' differs from directory name for {alias.staff_id}"
                 continue
             name = employee.name
-        if not name:
-            problems[k] = "alias needs the exact QuickHR name when no directory is loaded"
-            continue
+        # Without a name, the person is matched in QuickHR by staff ID alone and the
+        # name QuickHR shows on that row is used for every later check.
         usable[k] = Alias(alias.source_name, alias.staff_id, name)
     return usable, problems
 
@@ -179,6 +179,9 @@ class Resolver:
             return Resolution("INVALID_ALIAS", reason=self.alias_problems[k])
         if k in self.aliases:
             alias = self.aliases[k]
+            if not alias.quickhr_name:
+                return Resolution("ALIAS", alias.staff_id, clean(raw_name),
+                                  "employee map (QuickHR name read from the row with this ID)", name_checked=False)
             return Resolution("ALIAS", alias.staff_id, alias.quickhr_name, "operator-reviewed alias")
         hits = self._by_name.get(k, [])
         if len(hits) == 1:
@@ -189,3 +192,40 @@ class Resolver:
         suggestions = tuple(difflib.get_close_matches(clean(raw_name), self._names, n=3, cutoff=0.75))
         reason = "not in the directory" if self.directory.employees else "no employee directory loaded"
         return Resolution("UNRESOLVED", reason=reason, suggestions=suggestions)
+
+
+_MAP_NAME = ("name", "source_name", "roster name", "name in roster", "staff name")
+_MAP_ID = ("employee_id", "employee id", "staff_id", "staff id", "id", "quickhr id")
+_MAP_QNAME = ("quickhr_name", "quickhr name", "full name", "display name")
+
+
+def read_workbook_map(data: bytes) -> list[Alias]:
+    """Aliases from an 'Employee Map' sheet in the roster workbook (name -> employee ID). Read-only."""
+    import io as _io
+
+    import openpyxl
+
+    wb = openpyxl.load_workbook(_io.BytesIO(data), read_only=True, data_only=True)
+    try:
+        sheets = [n for n in wb.sheetnames if key(n) in ("employee map", "staff map", "employee mapping", "id map")]
+        if len(sheets) != 1:
+            return []
+        rows = [r for r in wb[sheets[0]].iter_rows(values_only=True) if any(v not in (None, "") for v in r)]
+    finally:
+        wb.close()
+    if not rows:
+        return []
+    headers = [str(h) if h is not None else "" for h in rows[0]]
+    name_col, id_col, qname_col = _pick(headers, _MAP_NAME), _pick(headers, _MAP_ID), _pick(headers, _MAP_QNAME)
+    if name_col is None or id_col is None:
+        return []
+    out = []
+    for row in rows[1:]:
+        def cell(i):
+            if i is None or i >= len(row) or row[i] is None:
+                return ""
+            value = row[i]
+            return str(int(value)) if isinstance(value, float) and value.is_integer() else clean(str(value))
+        if cell(name_col) and cell(id_col):
+            out.append(Alias(str(row[name_col]).strip(), cell(id_col), cell(qname_col)))
+    return out

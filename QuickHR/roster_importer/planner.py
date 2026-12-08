@@ -47,6 +47,7 @@ class PlannedAssignment:
     flags: tuple[str, ...]
     reason: str
     status: str = READY
+    name_checked: bool = True  # False: match by staff ID in QuickHR and use the name shown there
 
     @property
     def template_code(self) -> str:
@@ -178,6 +179,7 @@ def build_plan(
                     stations=tuple(dict.fromkeys(s.station for s in own)), source_cells=tuple(s.cell for s in own),
                     source_names=tuple(dict.fromkeys(s.raw_name for s in own)), day_kind=rule.kind.value,
                     flags=tuple(decision.flags), reason=_reason(code, rule, own),
+                    name_checked=all(r.name_checked for _, r in items),
                 )
             )
 

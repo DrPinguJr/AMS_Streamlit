@@ -119,6 +119,7 @@ class Progress:
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def note(self, text: str) -> None:
+        print(f"[QuickHR {now_sgt()[11:19]}] {text}", flush=True)  # visible in the Terminal window
         with self.lock:
             self.log.append(f"{now_sgt()}  {text}")
             del self.log[:-300]
@@ -140,6 +141,11 @@ class Progress:
                 "current": self.current, "message": self.message, "results": dict(self.results),
                 "log": list(self.log), "observed_labels": dict(self.observed_labels),
             }
+
+
+def _site_name(item: PlannedAssignment) -> str:
+    """Name used to find the QuickHR row: '' means match by staff ID only."""
+    return item.matched_name if item.name_checked else ""
 
 
 def preview(items: list[PlannedAssignment]) -> dict[str, tuple[str, str]]:
@@ -303,7 +309,7 @@ class Runner:
         self.progress.note(f"{status}: {item.matched_name} {item.day.isoformat()} {item.code} {note}".strip())
 
     def _reconcile(self, site: Site, item: PlannedAssignment) -> None:
-        cards = site.read_cards(item.staff_id, item.matched_name, item.day)
+        cards = site.read_cards(item.staff_id, _site_name(item), item.day)
         exact = [c for c in cards if c.is_exactly(item)]
         if len(exact) == 1:
             self._finish(item, ASSIGNED_VERIFIED, "reconciled: card present after an uncertain write")
@@ -314,7 +320,7 @@ class Runner:
 
     def _process(self, site: Site, item: PlannedAssignment) -> tuple[str, str]:
         siblings = [s for s in self.request.cell_plan.get((item.staff_id, item.day), []) if s.key != item.key]
-        before = site.read_cards(item.staff_id, item.matched_name, item.day)
+        before = site.read_cards(item.staff_id, _site_name(item), item.day)
         decision = classify_cell(item, before, siblings)
         if decision.action == "SKIP_EXISTING":
             return SKIPPED_EXISTING, decision.reason
@@ -324,7 +330,7 @@ class Runner:
         if site.popup_open():
             site.close_popup()
         try:
-            site.open_add(item.staff_id, item.matched_name, item.day, decision.anchor)
+            site.open_add(item.staff_id, _site_name(item), item.day, decision.anchor)
         except AddUnavailable as exc:
             if before:
                 return NEEDS_MANUAL_ADD, f"add control unavailable on the occupied cell: {exc}"
@@ -334,7 +340,7 @@ class Runner:
         if state.selected_label:
             with self.progress.lock:
                 self.progress.observed_labels[item.code] = state.selected_label
-        problems = popup_problems(state, item)
+        problems = popup_problems(state, item, self._display_name(site, item))
         if problems:
             site.close_popup()
             return FAILED, "; ".join(problems)
@@ -353,7 +359,7 @@ class Runner:
             return CANCELLED, "stop requested before Assign"
         site.verify_company()
         recheck = site.popup_state()
-        problems = popup_problems(recheck, item)
+        problems = popup_problems(recheck, item, self._display_name(site, item))
         if problems or recheck != state:
             site.close_popup()
             return FAILED, "popup changed before Assign: " + "; ".join(problems or ["form values changed"])
@@ -368,15 +374,22 @@ class Runner:
             return UNKNOWN, "no confirmation after Assign; reread QuickHR before any retry"
         if outcome == "ERROR":
             self._close_quietly(site)
-            after = site.read_cards(item.staff_id, item.matched_name, item.day)
+            after = site.read_cards(item.staff_id, _site_name(item), item.day)
             if any(c.is_exactly(item) for c in after) and len(after) != len(before):
                 return UNKNOWN, f"QuickHR showed an error but a card appeared: {detail}"
             return FAILED, f"QuickHR rejected the assignment: {_safe(detail)}"
-        after = site.read_cards(item.staff_id, item.matched_name, item.day)
+        after = site.read_cards(item.staff_id, _site_name(item), item.day)
         problem = verify_after_add(before, after, item)
         if problem:
             return UNKNOWN, problem
         return ASSIGNED_VERIFIED, f"saved and verified in the {item.day:%d %b} cell"
+
+    @staticmethod
+    def _display_name(site: Site, item: PlannedAssignment) -> str:
+        if item.name_checked:
+            return item.matched_name
+        known = getattr(site, "known_name", None)
+        return known(item.staff_id) if known else ""
 
     @staticmethod
     def _close_quietly(site: Site) -> None:
