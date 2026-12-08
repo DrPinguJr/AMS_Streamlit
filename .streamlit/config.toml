@@ -1,2 +1,7 @@
-[theme]
+# Separate light and dark themes keep Streamlit's light/dark switch working
+# (a plain [theme] section locks the app to one custom theme).
+[theme.light]
+primaryColor = "#1e90ff"
+
+[theme.dark]
 primaryColor = "#1e90ff"
