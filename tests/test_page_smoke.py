@@ -7,29 +7,31 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from workspace_pages import all_pages
+from workspace_pages import HOME_PAGE, SECTIONS, all_pages
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# Home.py uses st.page_link, which only resolves when run through app.py's navigation.
-# WhatsApp Monitor launches a real Chrome session as soon as it renders.
-SKIPPED_PAGES = {"Home.py", "Lance/whatsapp/WhatsApp.py"}
-
-
-def registered_pages() -> list[str]:
-    return [page.path for page in all_pages()]
-
 
 def test_app_registers_pages() -> None:
-    pages = registered_pages()
-    assert pages
+    pages = [page.path for page in all_pages()]
+    assert len(pages) == len(set(pages))
     for page in pages:
         assert (REPO_ROOT / page).is_file(), page
 
 
-@pytest.mark.parametrize("page", [page for page in registered_pages() if page not in SKIPPED_PAGES])
-def test_page_loads_without_exception(page: str, tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "whatsapp_requests.db"))
+def test_home_renders_every_section_through_app_navigation(monkeypatch) -> None:
+    # Home.py uses st.page_link, which only resolves when run through app.py's navigation.
+    monkeypatch.setenv("REQUIRE_LOGIN", "0")
+    app = AppTest.from_file(str(REPO_ROOT / "app.py"), default_timeout=30).run()
+    assert not app.exception, [exception.value for exception in app.exception]
+    subheaders = " ".join(header.value for header in app.subheader)
+    for section in SECTIONS:
+        assert section.name in subheaders
+    assert len(app.get("page_link")) == len(all_pages()) - 1
+
+
+@pytest.mark.parametrize("page", [page.path for page in all_pages() if page != HOME_PAGE])
+def test_page_loads_without_exception(page: str) -> None:
     app = AppTest.from_file(str(REPO_ROOT / page), default_timeout=60).run()
     assert not app.exception, [exception.value for exception in app.exception]

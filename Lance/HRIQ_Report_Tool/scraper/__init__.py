@@ -1,1 +1,0 @@
-"""HRIQ portal crawler."""

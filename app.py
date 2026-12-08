@@ -1,11 +1,11 @@
 import streamlit as st
 
-from Flexar.BlueSG.cloud_access_control import require_cloud_access
+from access_control import require_access
 from workspace_pages import HOME_PAGE, SECTIONS, WorkspacePage
 
 
-st.set_page_config(page_title="Lance Workspace", layout="wide")
-require_cloud_access()
+st.set_page_config(page_title="AMS Workspace", page_icon=":material/work:", layout="wide")
+require_access()
 
 
 def as_streamlit_page(page: WorkspacePage) -> st.Page:
@@ -14,8 +14,8 @@ def as_streamlit_page(page: WorkspacePage) -> st.Page:
 
 pg = st.navigation(
     {
-        "Home": [as_streamlit_page(HOME_PAGE)],
-        **{section: [as_streamlit_page(page) for page in pages] for section, pages in SECTIONS.items()},
+        "": [as_streamlit_page(HOME_PAGE)],
+        **{section.name: [as_streamlit_page(page) for page in section.pages] for section in SECTIONS},
     }
 )
 

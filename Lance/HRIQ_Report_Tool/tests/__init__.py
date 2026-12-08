@@ -1,1 +1,0 @@
-"""HRIQ Report Tool tests."""
