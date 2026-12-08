@@ -11,3 +11,13 @@ def _isolated_quickhr_lock_dir(monkeypatch, tmp_path):
     from QuickHR.roster_importer import runner
 
     monkeypatch.setattr(runner, "LOCK_DIR", tmp_path / "quickhr_locks")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_quickhr_secrets(monkeypatch):
+    """Never read the operator's real .streamlit/secrets.toml or QUICKHR_* environment in tests."""
+    from QuickHR.roster_importer import config
+
+    monkeypatch.setattr(config, "_secrets_mapping", lambda: {})
+    for name in config.KEYS:
+        monkeypatch.delenv(name, raising=False)

@@ -66,3 +66,14 @@ def test_login_setup_writes_valid_toml_and_keeps_other_keys(monkeypatch, tmp_pat
     assert data == {"APP_PASSWORD": "keep-me", "QUICKHR_EMAIL": "ops@example.test", "QUICKHR_PASSWORD": 'pa"ss\\word',
                     "QUICKHR_COMPANY_ID": "sel_244537", "QUICKHR_ALLOW_LIVE": True}
     assert oct(secrets.stat().st_mode & 0o777) == "0o600"
+
+
+def test_website_mode_renders_and_explains_the_live_view(monkeypatch) -> None:
+    from QuickHR.roster_importer import browser
+
+    monkeypatch.setattr(browser, "has_display", lambda: False)
+    monkeypatch.setattr(browser, "chromium_paths", lambda: ("/usr/bin/chromium", "/usr/bin/chromedriver"))
+    app = page(with_staff=True)
+    assert not app.exception, [e.value for e in app.exception]
+    text = " ".join(e.value for e in [*app.info, *app.error, *app.warning])
+    assert "login is not set up on the website" in text  # no secrets in tests

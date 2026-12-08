@@ -13,7 +13,8 @@ import streamlit as st
 from QuickHR.roster_importer import local_store
 from QuickHR.roster_importer import selectors as S
 from QuickHR.roster_importer.approval import freeze, inputs_digest, workbook_digest
-from QuickHR.roster_importer.browser import has_display
+from access_control import login_required
+from QuickHR.roster_importer.browser import chromium_paths, has_display
 from QuickHR.roster_importer.config import load_config
 from QuickHR.roster_importer.export import to_xlsx
 from QuickHR.roster_importer.identity import Alias, Resolver, load_directory_csv, read_workbook_map
@@ -26,7 +27,9 @@ from QuickHR.roster_importer.runner import (
 )
 
 P = "rrs."  # session-state prefix for this page
-LOCAL = has_display()  # a Mac with a screen: Chrome can open where you can see it
+LOCAL = has_display()  # a Mac with a screen: Chrome opens in a window you can see
+WEB = not LOCAL  # Streamlit Cloud: Chrome runs hidden on the server, shown here as a live picture
+RUN_HERE = LOCAL or chromium_paths()[0] is not None  # a browser is available to run QuickHR
 FRIENDLY = {
     "ASSIGNED_VERIFIED": "✅ Added", "SKIPPED_EXISTING": "☑️ Already there", "READY": "✅ Checked (not saved)",
     "CONFLICT": "⚠️ Something else is already there", "NEEDS_MANUAL_ADD": "✋ Add by hand", "FAILED": "❌ Not added",
@@ -42,7 +45,7 @@ st.markdown(
     "</style>"
     '<div class="rrs-hero"><h1>QuickHR Roster Importer</h1>'
     "<p>1. Upload the roster &nbsp;·&nbsp; 2. Load the staff list (first time only) &nbsp;·&nbsp; 3. Press the green "
-    "button. Chrome opens on your screen so you can watch every shift being added.</p></div>",
+    "button. You can watch Chrome add every shift.</p></div>",
     unsafe_allow_html=True,
 )
 
@@ -66,14 +69,18 @@ def job_active() -> bool:
 
 config = load_config()
 company_id = config.company_id
-if not LOCAL:
-    st.warning(
-        "**QuickHR only runs on your Mac, so you can see it.** On the Mac, double-click **Start QuickHR** "
-        "(on the Desktop or in the AMS_Streamlit folder). Here you can only look at the numbers."
-    )
+if not RUN_HERE:
+    st.warning("This server has no browser installed, so it can't run QuickHR. Check that `packages.txt` lists "
+               "`chromium` and `chromium-driver`, or use **Start QuickHR** on your Mac.")
+elif not config.has_credentials and WEB:
+    st.error("Your QuickHR login is not set up on the website. In Streamlit: **Manage app → Settings → Secrets**, "
+             "add QUICKHR_EMAIL and QUICKHR_PASSWORD, save, then reboot the app.")
 elif not config.has_credentials:
     st.error("Your QuickHR login is not set up. Close this page, then double-click **Change QuickHR login** "
              "in the AMS_Streamlit folder (or start again with **Start QuickHR**).")
+elif WEB:
+    st.info("On the website, Chrome runs on Streamlit's server. A live picture of it appears below while it works. "
+            "Keep this tab open until it finishes.")
 for problem in config.problems:
     st.warning(problem)
 
@@ -85,7 +92,8 @@ put("journal", journal)
 def site_factory():
     from QuickHR.roster_importer.browser import SeleniumQuickHRSite
 
-    return SeleniumQuickHRSite(company_id=company_id, headless=False)  # always a visible window
+    # Visible window on a Mac; hidden on the website, with a live picture on this page.
+    return SeleniumQuickHRSite(company_id=company_id, headless=WEB)
 
 
 # --- 1. Roster ---------------------------------------------------------------------------------------
@@ -138,7 +146,7 @@ if workbook_map:
                "(found in QuickHR by their ID).")
 c1, c2 = st.columns([1, 1]) if unresolved_names or not workbook_map else (st.expander("Staff list (optional)"), st.container())
 with c1:
-    can_browse = LOCAL and config.has_credentials and bool(company_id) and not job_active()
+    can_browse = RUN_HERE and config.has_credentials and bool(company_id) and not job_active()
     if st.button("Load staff list from QuickHR" if not directory else "Reload staff list from QuickHR",
                  disabled=not can_browse, help="Chrome opens, logs in and reads the staff list. Nothing is changed."):
         progress, stop, otp, holder = Progress(), threading.Event(), queue.Queue(), {}
@@ -221,10 +229,12 @@ if attention or skipped_names:
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
 blockers = []
-if not LOCAL:
-    blockers.append("open it on your Mac with Start QuickHR")
+if not RUN_HERE:
+    blockers.append("no browser on this server")
 elif not config.has_credentials:
     blockers.append("set up your QuickHR login")
+if WEB and not login_required():
+    blockers.append("the website needs its APP_PASSWORD sign-in switched on")
 if not config.allow_live:
     blockers.append("writing is switched off (QUICKHR_ALLOW_LIVE = false)")
 if not write_set:
@@ -264,13 +274,17 @@ if b1.button(f"▶  Add {len(write_set)} shifts to QuickHR", type="primary", wid
     put("reset_confirm", True)
     start(MODE_APPLY)
 if b2.button("Test run (opens each shift, saves nothing)", width="stretch",
-             disabled=not (LOCAL and config.has_credentials and write_set) or job_active()):
+             disabled=not (RUN_HERE and config.has_credentials and write_set) or job_active()):
     start(MODE_VALIDATE)
 if blockers:
     st.caption("Can't add yet: " + "; ".join(blockers) + ".")
 
 
 # --- Progress and results ----------------------------------------------------------------------------------
+def problem_state(snap: dict) -> bool:
+    return snap["state"] in ("ERROR", "STOPPED") or any(s in ("FAILED", "UNKNOWN") for s, _ in snap["results"].values())
+
+
 def panel() -> None:
     job = ss("job")
     if not job:
@@ -288,6 +302,8 @@ def panel() -> None:
             st.progress(min(snap["done"] / snap["total"], 1.0), text=f"{snap['done']} of {snap['total']}")
         if snap["current"] and alive:
             st.caption(f"Now: {snap['current']}")
+        if WEB and snap["frame"] and (alive or problem_state(snap)):
+            st.image(snap["frame"], caption="Live view of Chrome on the server (not saved anywhere)", width="stretch")
         if alive and snap["state"] == "AWAITING_OTP":
             with st.form(P + "otp", clear_on_submit=True):
                 code = st.text_input("Verification code (or type it straight into Chrome)", type="password")
@@ -295,8 +311,7 @@ def panel() -> None:
                     job["otp"].put(code.strip())
         if alive and job["mode"] != "STAFF" and st.button("Stop after this shift"):
             job["stop"].set()
-        problem = snap["state"] in ("ERROR", "STOPPED") or any(
-            s in ("FAILED", "UNKNOWN") for s, _ in snap["results"].values())
+        problem = problem_state(snap)
         with st.expander("What Chrome is doing (send a screenshot of this if something goes wrong)", expanded=problem):
             st.code("\n".join(snap["log"][-40:]) or "—", language=None)
     if not alive and not job["finalised"]:

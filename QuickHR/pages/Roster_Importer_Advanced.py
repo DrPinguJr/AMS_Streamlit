@@ -14,7 +14,7 @@ import streamlit as st
 from access_control import login_required
 from QuickHR.roster_importer import selectors as S
 from QuickHR.roster_importer.approval import approval_valid, freeze, inputs_digest, workbook_digest
-from QuickHR.roster_importer.browser import has_display
+from QuickHR.roster_importer.browser import chromium_paths, has_display
 from QuickHR.roster_importer.config import load_config
 from QuickHR.roster_importer.export import to_csv, to_xlsx
 from QuickHR.roster_importer.identity import (
@@ -106,6 +106,7 @@ st.markdown(
 )
 cleanup_old_journals()
 config = load_config()
+RUN_HERE = has_display() or chromium_paths()[0] is not None  # Mac window, or hidden Chromium on the server
 session_id = ss("session_id", uuid.uuid4().hex)
 company_id = config.company_id
 
@@ -266,7 +267,7 @@ with i2:
             st.rerun()
         except ValueError as exc:
             st.error(str(exc))
-    discover_disabled = not (config.has_credentials and company_id and has_display()) or job_active()
+    discover_disabled = not (config.has_credentials and company_id and RUN_HERE) or job_active()
     if st.button("Discover employees from QuickHR (read-only)", disabled=discover_disabled,
                  help="Logs in and reads the Schedule employee picker. Never opens an Add popup."):
         st.session_state[P + "discover_request"] = True
@@ -453,14 +454,14 @@ digest_now = inputs_digest(ss("wb_sha"), sheet, int(year), directory, aliases, r
 cell_plan: dict = {}
 for a in plan.ready:
     cell_plan.setdefault((a.staff_id, a.day), []).append(a)
-if not has_display():
-    st.warning("QuickHR runs only on your Mac, in a visible Chrome window. Double-click **Start QuickHR** on your Mac.")
+if not RUN_HERE:
+    st.warning("No browser on this server. Use the simple Roster Importer page or **Start QuickHR** on your Mac.")
 
 
 def site_factory():
     from QuickHR.roster_importer.browser import SeleniumQuickHRSite
 
-    return SeleniumQuickHRSite(company_id=company_id, headless=False)  # always visible
+    return SeleniumQuickHRSite(company_id=company_id, headless=not has_display())  # visible on a Mac
 
 
 def start_run(mode: str) -> None:
@@ -493,7 +494,7 @@ with a1:
         st.rerun()
 with a2:
     st.markdown("**Read-only validation** — logs in, opens each Add popup, checks template and times, closes without saving.")
-    can_browse = config.has_credentials and bool(company_id) and not job_active() and has_display()
+    can_browse = config.has_credentials and bool(company_id) and not job_active() and RUN_HERE
     if st.button("Validate selected in QuickHR", icon=":material/fact_check:", disabled=not (write_set and can_browse)):
         start_run(MODE_VALIDATE)
     if not config.has_credentials:
@@ -529,8 +530,8 @@ with st.container(border=True):
         live_reasons.append("credentials missing")
     if not hosted_ok:
         live_reasons.append("hosted app is not behind the APP_PASSWORD gate")
-    if not has_display():
-        live_reasons.append("runs only on your Mac (visible Chrome)")
+    if not RUN_HERE:
+        live_reasons.append("no browser on this server")
     if st.session_state.pop(P + "reset_confirm", False):
         st.session_state.pop(P + "confirm_live", None)
     confirm_live = st.checkbox(

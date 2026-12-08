@@ -148,3 +148,12 @@ def test_a_whole_month_moves_week_by_week(site_factory) -> None:
     cards = site_factory.sites[-1].final_state["cards"]
     assert {"SYN_001|2026-12-17", "SYN_001|2026-12-24", "SYN_001|2026-12-31"} <= set(cards)
     assert sum("pressing next week" in line for line in progress.log) == 3  # 7→14→21→28 Dec
+
+
+def test_hidden_browser_sends_live_view_pictures(site_factory) -> None:
+    if site_factory.query != "":
+        pytest.skip("one page variant is enough")
+    _, plan = plan_for({"F5": "Alice Example"})
+    progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
+    assert progress.state == "DONE", progress.message
+    assert progress.frame and progress.frame.startswith(b"\x89PNG")

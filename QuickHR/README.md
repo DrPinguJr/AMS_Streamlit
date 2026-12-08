@@ -10,8 +10,18 @@
    couldn't find → tick **Yes, add these N shifts** → press **▶ Add N shifts to QuickHR**.
 4. Chrome opens on your screen and you watch it add each shift. Download the Excel report at the end.
 
-QuickHR runs always use a visible Chrome window, never headless, so they only run on your Mac.
-The website version on Streamlit Cloud can show the numbers but cannot run QuickHR.
+On a Mac, QuickHR runs always use a visible Chrome window.
+
+## On the website (Streamlit Community Cloud)
+
+The same page works on the website. Chrome runs hidden on Streamlit's server (Chromium from
+`packages.txt`), and the page shows a live picture of it every couple of seconds while it works.
+The picture is never saved. Setup: **Manage app → Settings → Secrets**, add the four `QUICKHR_*`
+keys (see below), save, reboot. Keep the browser tab open until the run finishes.
+Cloud containers usually cannot start Chromium's sandbox; when that happens the app retries
+without it (logged as "retrying without it"). The hidden browser only ever visits QuickHR.
+QuickHR may show an OTP prompt (use the code box), a CAPTCHA or block the server's IP; if so,
+run from the Mac instead.
 To change the saved login, double-click **Change QuickHR login.command**. Keep the Terminal window
 open while you work; closing it stops the app. The staff list and name matches are remembered in
 `.quickhr_local/` on this Mac (never uploaded to GitHub).
@@ -164,7 +174,7 @@ Month View is intentionally disabled.
 | "QUICKHR_ALLOW_LIVE must be a TOML boolean" | Remove the quotes: `QUICKHR_ALLOW_LIVE = false` |
 | Credentials "missing" after editing Cloud secrets | Save, then reboot the app |
 | Chrome does not start locally | Update Google Chrome; Selenium Manager fetches the matching driver (needs internet once) |
-| QuickHR buttons greyed out on Streamlit Cloud | Expected: QuickHR runs only on your Mac in a visible Chrome window. Use Start QuickHR |
+| "No browser on this server" on the website | `packages.txt` must list `chromium` and `chromium-driver` (names only); reboot the app after deploy |
 | `packages.txt` | Package names only, one per line, no comments (Cloud passes every word to apt-get) |
 | "Approval is stale" | Inputs or selection changed after freezing; review and freeze again |
 | `UNKNOWN` result | Check that cell in QuickHR, then start a new run: the item is reconciled first |

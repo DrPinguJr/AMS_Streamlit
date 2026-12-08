@@ -116,6 +116,7 @@ class Progress:
     results: dict[str, tuple[str, str]] = field(default_factory=dict)
     log: list[str] = field(default_factory=list)
     observed_labels: dict[str, str] = field(default_factory=dict)  # template code -> rendered label seen
+    frame: bytes | None = field(default=None, repr=False)  # latest live-view picture (memory only)
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def note(self, text: str) -> None:
@@ -139,7 +140,7 @@ class Progress:
             return {
                 "state": self.state, "mode": self.mode, "total": self.total, "done": self.done,
                 "current": self.current, "message": self.message, "results": dict(self.results),
-                "log": list(self.log), "observed_labels": dict(self.observed_labels),
+                "log": list(self.log), "observed_labels": dict(self.observed_labels), "frame": self.frame,
             }
 
 
@@ -232,8 +233,7 @@ class Runner:
         try:
             with company_lock(req.company_id):
                 site = self.site_factory()
-                if hasattr(site, "log"):
-                    site.log = self.progress.note  # show each browser step in the page
+                _attach(site, self.progress)
                 site.start()
                 self.progress.note("Browser started")
                 site.login(req.email, req.password, self._otp_provider)
@@ -427,8 +427,7 @@ def run_discovery(site_factory: Callable[[], Site], email: str, password: str, c
     try:
         with company_lock(company_id):
             site = site_factory()
-            if hasattr(site, "log"):
-                site.log = progress.note
+            _attach(site, progress)
             site.start()
             site.login(email, password, otp)
             site.open_schedule()
@@ -449,6 +448,14 @@ def run_discovery(site_factory: Callable[[], Site], email: str, password: str, c
             except Exception:  # noqa: BLE001
                 pass
     return None
+
+
+def _attach(site, progress: Progress) -> None:
+    """Show each browser step (and, for hidden browsers, a live picture) on the page."""
+    if hasattr(site, "log"):
+        site.log = progress.note
+    if getattr(site, "headless", False) and hasattr(site, "on_frame"):
+        site.on_frame = lambda png: progress.set(frame=png)
 
 
 def _linger(site, progress: Progress, failed: bool) -> None:

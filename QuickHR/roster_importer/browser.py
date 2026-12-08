@@ -78,8 +78,8 @@ class SeleniumQuickHRSite:
                  schedule_url: str = S.SCHEDULE_URL):
         if company_id == S.SANDBOX_COMPANY_ID:
             raise SafetyStop("The sandbox company must never be selected")
-        if headless and base_url == S.BASE_URL:
-            raise SafetyStop("QuickHR runs always use a visible Chrome window")
+        if headless and base_url == S.BASE_URL and has_display():
+            raise SafetyStop("On a computer with a screen, QuickHR runs always use a visible Chrome window")
         self.company_id = company_id
         self.headless = headless
         self.wait_seconds = wait_seconds
@@ -94,6 +94,10 @@ class SeleniumQuickHRSite:
         self.linger_seconds = 0 if headless else 20  # keep a visible window open briefly after a failure
         self.driver: webdriver.Chrome | None = None
         self._profile: str | None = None
+        # Live view for server runs: receives a PNG of the hidden browser every couple of seconds.
+        self.on_frame: Callable[[bytes], None] | None = None
+        self.frame_interval = 1.5
+        self._last_frame = 0.0
 
     # --- lifecycle ---------------------------------------------------------------------------------
     def start(self) -> None:
@@ -106,14 +110,42 @@ class SeleniumQuickHRSite:
                                                   "profile.password_manager_enabled": False})
         if self.headless:
             options.add_argument("--headless=new")
+            options.add_argument("--disable-gpu")
         binary, driver_path = chromium_paths()
         if binary:
             options.binary_location = binary
-        service = Service(executable_path=driver_path) if driver_path else Service()
-        self.driver = webdriver.Chrome(options=options, service=service)
-        self.driver.set_page_load_timeout(60)
+        try:
+            self.driver = webdriver.Chrome(options=options, service=self._service(driver_path))
+        except WebDriverException as exc:
+            if not (self.headless and platform.system() == "Linux" and not has_display()):
+                raise
+            # Streamlit Community Cloud containers usually cannot start Chromium's sandbox. The browser
+            # only ever visits QuickHR in a throwaway container, so retry without it there (and only there).
+            self.log(f"Chromium could not start with its sandbox ({type(exc).__name__}); retrying without it")
+            options.add_argument("--no-sandbox")
+            self.driver = webdriver.Chrome(options=options, service=self._service(driver_path))
+        self.driver.set_page_load_timeout(90)
+        self.log(f"Browser started ({'hidden, live view on the page' if self.headless else 'visible window'})")
+
+    @staticmethod
+    def _service(driver_path: str | None) -> Service:
+        return Service(executable_path=driver_path) if driver_path else Service()
+
+    def _snap(self, force: bool = False) -> None:
+        """Send a picture of the hidden browser to the page (throttled). Never stored anywhere."""
+        if self.on_frame is None or self.driver is None:
+            return
+        now = time.monotonic()
+        if not force and now - self._last_frame < self.frame_interval:
+            return
+        self._last_frame = now
+        try:
+            self.on_frame(self.driver.get_screenshot_as_png())
+        except Exception:  # noqa: BLE001 - a missed frame never matters
+            pass
 
     def quit(self) -> None:
+        self._snap(force=True)
         try:
             if self.driver is not None:
                 self.driver.quit()
@@ -153,9 +185,12 @@ class SeleniumQuickHRSite:
         return items[0] if items else None
 
     def _wait(self, condition: Callable[[], object], timeout: float | None = None, what: str = "") -> object:
+        def check(_driver):
+            self._snap()
+            return condition()
         try:
             return WebDriverWait(self.d, timeout or self.wait_seconds, poll_frequency=0.25,
-                                 ignored_exceptions=_IGNORED).until(lambda _d: condition())
+                                 ignored_exceptions=_IGNORED).until(check)
         except TimeoutException as exc:
             raise ItemProblem(f"timed out waiting for {what}") from exc
 
@@ -213,6 +248,7 @@ class SeleniumQuickHRSite:
                         self.log("Verification code submitted")
                 continue
             time.sleep(1)
+            self._snap()
 
         link = self._one(self.d, f"a#{self.company_id}.submitC")
         if link is not None:
@@ -362,6 +398,7 @@ class SeleniumQuickHRSite:
                 self.log(f"Still loading... {max(count, 0)} rows so far")
                 said = now
             time.sleep(0.5)
+            self._snap()
         self.log(f"Schedule still loading after {int(timeout)} s; continuing with {max(last, 0)} rows")
         return max(last, 0)
 
@@ -521,6 +558,7 @@ class SeleniumQuickHRSite:
     def _pause(self, seconds: float | None = None) -> None:
         """Small human-speed pause so React can settle and the operator can follow along."""
         time.sleep(self.step_pause if seconds is None else seconds)
+        self._snap()
 
     def _outline(self, reason: str) -> None:
         """Log the page structure around the employee list, with no names or IDs, to help fix selectors."""
