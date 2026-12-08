@@ -17,7 +17,9 @@ from access_control import login_required
 from QuickHR.roster_importer.browser import chromium_paths, has_display
 from QuickHR.roster_importer.config import load_config
 from QuickHR.roster_importer.export import to_xlsx
-from QuickHR.roster_importer.identity import Alias, Resolver, load_directory_csv, read_workbook_map
+from QuickHR.roster_importer.identity import (
+    Alias, PreviewResolver, Resolver, load_directory_csv, read_workbook_map,
+)
 from QuickHR.roster_importer.journal import JOURNAL_DIR, Journal
 from QuickHR.roster_importer.parser import default_sheet, list_sheets, parse_workbook, year_from_sheet_name
 from QuickHR.roster_importer.planner import BLOCKED, build_plan
@@ -44,7 +46,7 @@ st.markdown(
     ".rrs-step {font-weight: 700; font-size: 1.2rem; color: #5f7d4e; margin: 1.3rem 0 0.4rem;}"
     "</style>"
     '<div class="rrs-hero"><h1>QuickHR Roster Importer</h1>'
-    "<p>1. Upload the roster &nbsp;·&nbsp; 2. Load the staff list (first time only) &nbsp;·&nbsp; 3. Press the green "
+    "<p>1. Upload the roster &nbsp;·&nbsp; 2. Test run (checks everything, saves nothing) &nbsp;·&nbsp; 3. Press the green "
     "button. You can watch Chrome add every shift.</p></div>",
     unsafe_allow_html=True,
 )
@@ -193,40 +195,64 @@ if directory and unresolved_names:
             local_store.save_aliases(new)
         st.rerun()
 elif unresolved_names:
-    st.info(f"{len(unresolved_names)} name(s) have no QuickHR ID yet. Load the staff list once "
-            "(or add an 'Employee Map' sheet with name and employee_id to the roster).")
-    if not plan.ready:
-        st.stop()
+    st.info(f"{len(unresolved_names)} name(s) have no QuickHR ID yet. **Test run** below looks them up in QuickHR "
+            "for you (nothing is changed). You can also load the staff list now, or add an 'Employee Map' sheet "
+            "with name and employee_id to the roster.")
 
 # --- 3. Check and go -------------------------------------------------------------------------------------
 step("③ Put the shifts into QuickHR")
 days = st.multiselect("Only these days (leave empty for all days)", parsed.dates, format_func=lambda d: f"{d:%a %d %b}")
 write_set = [a for a in plan.ready if not days or a.day in days]
+# Without a staff list, names with no ID are not "skipped" yet: Test run looks them up first.
+lookup_needed = directory is None and any(r.category == "UNRESOLVED" for r in plan.review)
+pending = []
+if lookup_needed:
+    preview = build_plan(parsed, PreviewResolver(None, all_aliases), DEFAULT_DATE_RULES, {}, company_id or "unset")
+    pending = [a for a in preview.ready if a.staff_id.startswith("?") and (not days or a.day in days)]
 attention = [a for a in plan.assignments if a.status == BLOCKED and (not days or a.day in days)]
-skipped_names = [r for r in plan.review if r.category != "CONFLICT" and (not days or r.day in days)]
+skipped_names = [r for r in plan.review if r.category != "CONFLICT" and (not days or r.day in days)
+                 and not (lookup_needed and r.category == "UNRESOLVED")]
 manual = [a for a in write_set if a.manual_adjustment]
 
 m1, m2, m3 = st.columns(3)
 m1.metric("Shifts to add", len(write_set))
 m2.metric("Skipped – do by hand", len(attention) + len(skipped_names))
 m3.metric("Need time changes after", len(manual))
+if pending:
+    st.info(f"{len(pending)} more shift(s) are for people without a QuickHR ID yet. **Test run** first reads the "
+            "staff list from QuickHR to match them by exact name, then checks every shift. Nothing is saved.")
 st.caption("If a day already has a shift (often a placeholder), the new shift is added next to it. "
            "Nothing in QuickHR is edited or deleted; remove any duplicates by hand afterwards.")
 if manual:
     st.caption("17–18 Dec get the normal templates; change their times in QuickHR afterwards (listed in the report).")
 
-with st.expander(f"See the {len(write_set)} shifts"):
-    st.dataframe(pd.DataFrame([{"Date": f"{a.day:%a %d %b}", "Name": a.matched_name, "ID": a.staff_id,
-                                "Shift": a.template_name, "Time": f"{a.start}–{a.end}",
-                                "Note": "change times after" if a.manual_adjustment else ""} for a in write_set]),
-                 hide_index=True, width="stretch")
-if attention or skipped_names:
-    with st.expander(f"See what's skipped ({len(attention) + len(skipped_names)})"):
-        rows = [{"Date": f"{a.day:%a %d %b}", "Name": a.matched_name, "Why": a.reason} for a in attention]
-        rows += [{"Date": f"{r.day:%a %d %b}", "Name": r.names[0],
-                  "Why": "rehearsal day – do by hand" if r.category == "MANUAL_ONLY" else "name not matched to QuickHR"}
-                 for r in skipped_names]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+def shift_row(a) -> dict:
+    return {"Date": f"{a.day:%a %d %b}", "Name": a.matched_name,
+            "ID": "not matched yet" if a.staff_id.startswith("?") else a.staff_id,
+            "Shift": a.template_name, "Time": f"{a.start}–{a.end}",
+            "Note": "change times after" if a.manual_adjustment else ""}
+
+
+def why_skipped(r) -> str:
+    if r.category == "MANUAL_ONLY":
+        return "rehearsal day – do by hand"
+    return "name not found in QuickHR's staff list" if directory else "name not matched to QuickHR"
+
+
+all_shifts = sorted([*write_set, *pending], key=lambda a: (a.day, a.matched_name.casefold(), a.start))
+skip_rows = [{"Date": f"{a.day:%a %d %b}", "Name": a.matched_name, "Why": a.reason} for a in attention]
+skip_rows += [{"Date": f"{r.day:%a %d %b}", "Name": r.names[0], "Why": why_skipped(r)} for r in skipped_names]
+with st.expander(f"See the {len(all_shifts)} shifts"):
+    st.dataframe(pd.DataFrame([shift_row(a) for a in all_shifts]), hide_index=True, width="stretch")
+if skip_rows:
+    with st.expander(f"See what's skipped ({len(skip_rows)})"):
+        st.dataframe(pd.DataFrame(skip_rows), hide_index=True, width="stretch")
+st.download_button("Download the roster check (Excel) – read from the file only, QuickHR not opened",
+                   to_xlsx({"Shifts": pd.DataFrame([shift_row(a) for a in all_shifts]),
+                            "Skipped": pd.DataFrame(skip_rows)}),
+                   f"quickhr_roster_check_{date.today():%Y%m%d}.xlsx",
+                   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", disabled=not all_shifts)
 
 blockers = []
 if not RUN_HERE:
@@ -268,14 +294,57 @@ def start(mode: str) -> None:
     put("job", {"thread": thread, "progress": progress, "stop": stop, "otp": otp, "mode": mode, "finalised": False})
 
 
+def start_test_with_lookup() -> None:
+    """Read-only: read the staff list, match names exactly, then test-run every matched shift."""
+    progress, stop, otp, holder = Progress(), threading.Event(), queue.Queue(), {}
+    chosen = set(days)
+
+    def work() -> None:
+        found = run_discovery(site_factory, config.email, config.password, company_id, progress, otp)
+        if found is None:
+            return
+        holder["directory"] = found
+        looked_up = build_plan(parsed, Resolver(found, all_aliases), DEFAULT_DATE_RULES, {}, company_id)
+        items = [a for a in looked_up.ready if not chosen or a.day in chosen]
+        missing = len({r.names[0] for r in looked_up.review if r.category in ("UNRESOLVED", "AMBIGUOUS")})
+        progress.note(f"Matched names: {len(items)} shift(s) to check; {missing} name(s) not found in QuickHR")
+        if stop.is_set():
+            progress.set(state="STOPPED", message="Stopped before checking shifts")
+            return
+        if not items:
+            progress.set(state="ERROR", message="None of these roster names were found in QuickHR's staff list")
+            return
+        cell_plan: dict = {}
+        for a in looked_up.ready:
+            cell_plan.setdefault((a.staff_id, a.day), []).append(a)
+        request = RunRequest(mode=MODE_VALIDATE, items=items, company_id=company_id, email=config.email,
+                             password=config.password, allow_live=False, approval=None, approval_digest_now="",
+                             cell_plan=cell_plan, add_anyway=True)
+        try:
+            Runner(site_factory, request, journal, progress, stop, otp).run()
+        except RunRejected as exc:
+            progress.set(state="ERROR", message=str(exc))
+
+    thread = threading.Thread(target=work, daemon=True, name="quickhr-test-lookup")
+    thread.start()
+    put("job", {"thread": thread, "progress": progress, "stop": stop, "otp": otp, "mode": MODE_VALIDATE,
+                "holder": holder, "finalised": False})
+
+
 b1, b2 = st.columns([2, 1])
 if b1.button(f"▶  Add {len(write_set)} shifts to QuickHR", type="primary", width="stretch",
              disabled=bool(blockers) or not confirm or job_active()):
     put("reset_confirm", True)
     start(MODE_APPLY)
-if b2.button("Test run (opens each shift, saves nothing)", width="stretch",
-             disabled=not (RUN_HERE and config.has_credentials and write_set) or job_active()):
-    start(MODE_VALIDATE)
+can_test = RUN_HERE and config.has_credentials and bool(company_id) and bool(write_set or pending)
+if b2.button("Test run (opens each shift, saves nothing)", width="stretch", disabled=not can_test or job_active()):
+    if pending:
+        start_test_with_lookup()
+    else:
+        start(MODE_VALIDATE)
+if len({a.day for a in [*write_set, *pending]}) > 2:
+    st.caption("Tip: a test run of the whole roster opens every shift and can take a long time. "
+               "Pick one or two days above for a quick check.")
 if blockers:
     st.caption("Can't add yet: " + "; ".join(blockers) + ".")
 
@@ -319,7 +388,8 @@ def panel() -> None:
         found = job.get("holder", {}).get("directory")
         if found:
             put("directory", found)
-            local_store.save_staff(found)
+            if LOCAL:
+                local_store.save_staff(found)
         st.rerun(scope="app")
 
 

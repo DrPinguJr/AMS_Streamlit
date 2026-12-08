@@ -180,6 +180,8 @@ def check_request(request: RunRequest) -> None:
         raise RunRejected("QuickHR credentials are not configured")
     if any(item.status != READY or not item.code for item in request.items):
         raise RunRejected("Only READY planned assignments can be run")
+    if any(not item.staff_id or item.staff_id.startswith("?") for item in request.items):
+        raise RunRejected("Every shift needs a real QuickHR staff ID (preview placeholders are never run)")
     if any(item.company_id != request.company_id for item in request.items):
         raise RunRejected("Selection belongs to a different company")
     if request.mode == MODE_APPLY:

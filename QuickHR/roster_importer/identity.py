@@ -229,3 +229,16 @@ def read_workbook_map(data: bytes) -> list[Alias]:
         if cell(name_col) and cell(id_col):
             out.append(Alias(str(row[name_col]).strip(), cell(id_col), cell(qname_col)))
     return out
+
+
+class PreviewResolver(Resolver):
+    """For showing the roster before any QuickHR IDs exist. Never used for a run.
+
+    Unmatched names get a placeholder ID starting with "?" so their shifts can be listed.
+    """
+
+    def resolve(self, raw_name: str) -> Resolution:
+        resolution = super().resolve(raw_name)
+        if resolution.status != "UNRESOLVED":
+            return resolution
+        return Resolution("DIRECTORY", "?" + key(raw_name), clean(raw_name), "preview only: no QuickHR ID yet")
