@@ -142,6 +142,8 @@ function openPopup(id, day) {
 }
 function closePopup() { const p = document.getElementById("popup"); if (p) p.remove(); }
 
+// By default every employee row is shown when the page opens; "?filtered" starts with none shown.
+if (!location.search.includes("filtered")) { state.shown = new Set(state.employees.map(e => e.id)); }
 renderHeader(); renderBody();
 </script>
 </body>

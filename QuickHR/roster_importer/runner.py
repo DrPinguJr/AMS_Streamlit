@@ -19,6 +19,7 @@ import os
 import queue
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -224,6 +225,8 @@ class Runner:
         try:
             with company_lock(req.company_id):
                 site = self.site_factory()
+                if hasattr(site, "log"):
+                    site.log = self.progress.note  # show each browser step in the page
                 site.start()
                 self.progress.note("Browser started")
                 site.login(req.email, req.password, self._otp_provider)
@@ -246,6 +249,9 @@ class Runner:
                     if not (self.journal.get(item.key) and self.journal.get(item.key).status in DONE):
                         self.journal.record(item.key, CANCELLED, note)
             if site is not None:
+                failed = self.progress.state in ("ERROR", "STOPPED") or any(
+                    status in (FAILED, UNKNOWN) for status, _ in self.progress.results.values())
+                _linger(site, self.progress, failed)
                 try:
                     site.quit()
                 except Exception:  # noqa: BLE001
@@ -406,6 +412,8 @@ def run_discovery(site_factory: Callable[[], Site], email: str, password: str, c
     try:
         with company_lock(company_id):
             site = site_factory()
+            if hasattr(site, "log"):
+                site.log = progress.note
             site.start()
             site.login(email, password, otp)
             site.open_schedule()
@@ -420,8 +428,17 @@ def run_discovery(site_factory: Callable[[], Site], email: str, password: str, c
         progress.set(state="ERROR", message=f"{type(exc).__name__}: {_safe(str(exc))}")
     finally:
         if site is not None:
+            _linger(site, progress, progress.state == "ERROR")
             try:
                 site.quit()
             except Exception:  # noqa: BLE001
                 pass
     return None
+
+
+def _linger(site, progress: Progress, failed: bool) -> None:
+    """After a problem, leave the visible Chrome window open briefly so the operator can see where it stopped."""
+    seconds = getattr(site, "linger_seconds", 0)
+    if failed and seconds:
+        progress.note(f"Something went wrong - Chrome stays open {seconds} seconds so you can see where it stopped")
+        time.sleep(seconds)

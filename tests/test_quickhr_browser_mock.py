@@ -53,15 +53,17 @@ def server():
     httpd.shutdown()
 
 
-@pytest.fixture
-def site_factory(server):
+@pytest.fixture(params=["rows shown", "?filtered"])
+def site_factory(server, request):
     from QuickHR.roster_importer.browser import SeleniumQuickHRSite
 
     sites = []
+    query = "" if request.param == "rows shown" else request.param
 
     def factory():
         site = SeleniumQuickHRSite(company_id=COMPANY, headless=True, wait_seconds=8,
-                                   base_url=server + "/", schedule_url=server + "/timesheet-module/schedule/")
+                                   base_url=server + "/", schedule_url=server + "/timesheet-module/schedule/" + query)
+        site.step_pause = 0.05
         original_quit = site.quit
 
         def keep_state_then_quit():
@@ -83,6 +85,7 @@ def site_factory(server):
         pytest.skip(f"Chrome unavailable: {type(exc).__name__}")
     sites.clear()
     factory.sites = sites
+    factory.query = query
     return factory
 
 
@@ -116,5 +119,6 @@ def test_discovery_reads_the_picker(site_factory) -> None:
     progress = Progress()
     directory = run_discovery(site_factory, "operator@example.test", "x", COMPANY, progress, queue.Queue())
     assert progress.state == "DONE", progress.message
+    assert directory.source.startswith("QuickHR schedule page" if site_factory.query == "" else "QuickHR employee picker")
     assert {(e.staff_id, e.name) for e in directory.employees} == {
         ("SYN_005", "Evan Fixture"), ("SYN_001", "Alice Example"), ("SYN_002", "Bala Sample")}

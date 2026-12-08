@@ -285,6 +285,10 @@ def panel() -> None:
                     job["otp"].put(code.strip())
         if alive and job["mode"] != "STAFF" and st.button("Stop after this shift"):
             job["stop"].set()
+        problem = snap["state"] in ("ERROR", "STOPPED") or any(
+            s in ("FAILED", "UNKNOWN") for s, _ in snap["results"].values())
+        with st.expander("What Chrome is doing (send a screenshot of this if something goes wrong)", expanded=problem):
+            st.code("\n".join(snap["log"][-40:]) or "—", language=None)
     if not alive and not job["finalised"]:
         job["finalised"] = True
         found = job.get("holder", {}).get("directory")

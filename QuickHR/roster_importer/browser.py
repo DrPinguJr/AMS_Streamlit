@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import tempfile
 import time
@@ -85,6 +86,8 @@ class SeleniumQuickHRSite:
         self.log = log or (lambda _msg: None)
         self.base_url = base_url
         self.schedule_url = schedule_url
+        self.step_pause = 0.6  # seconds between steps, so React settles and you can follow along
+        self.linger_seconds = 0 if headless else 20  # keep a visible window open briefly after a failure
         self.driver: webdriver.Chrome | None = None
         self._profile: str | None = None
 
@@ -276,21 +279,56 @@ class SeleniumQuickHRSite:
         raise SafetyStop("week navigation limit reached")
 
     # --- employee row ------------------------------------------------------------------------------
+    # Strategy: find the person's row straight away on the page (scrolling to load more rows);
+    # only if that fails, use the employee picker search as a fallback.
+
+    @staticmethod
+    def _identity_lines(first_cell: WebElement) -> list[str]:
+        return [clean(line) for line in (first_cell.text or "").splitlines() if clean(line)]
+
+    @staticmethod
+    def _has_id(lines: list[str], staff_id: str) -> bool:
+        token = re.compile(rf"(?<![\w]){re.escape(staff_id)}(?![\w])")
+        return any(token.search(line) for line in lines)
+
+    def _body_rows(self) -> list[tuple[WebElement, WebElement]]:
+        """(row, first cell) for every table row that has day cells."""
+        out = []
+        for tr in self.d.find_elements(By.CSS_SELECTOR, "tr"):
+            cells = tr.find_elements(By.XPATH, "./td|./th")
+            if len(cells) >= 8 and tr.find_elements(By.XPATH, "./td"):
+                out.append((tr, cells[0]))
+        return out
+
     def _rows_for(self, staff_id: str, name: str) -> list[WebElement]:
         matches = []
-        for tr in self._visible(self.d, "tr"):
-            tds = tr.find_elements(By.XPATH, "./td")
-            if not tds:
+        for tr, first in self._body_rows():
+            lines = self._identity_lines(first)
+            if not self._has_id(lines, staff_id):
                 continue
-            first = tds[0]
-            if not any(clean(p.text) == staff_id for p in first.find_elements(By.TAG_NAME, "p")):
-                continue
-            if not any(key(h.text) == key(name) for h in first.find_elements(By.TAG_NAME, "h4")):
-                raise ItemProblem(f"row for {staff_id} shows a different name")
+            if not any(key(line) == key(name) for line in lines) and not any(
+                    key(h.text) == key(name) for h in first.find_elements(By.TAG_NAME, "h4")):
+                raise ItemProblem(f"the row with ID {staff_id} shows a different name ({' / '.join(lines[:2])})")
             matches.append(tr)
         if len(matches) > 1:
             raise ItemProblem(f"{len(matches)} rows for {staff_id}")
         return matches
+
+    def _scroll_rows_into_page(self) -> None:
+        """Scroll the page and any scrollable table area down so lazily loaded rows appear."""
+        last = -1
+        for _ in range(15):
+            count = len(self._body_rows())
+            if count == last:
+                break
+            last = count
+            self.d.execute_script(
+                "window.scrollTo(0, document.body.scrollHeight);"
+                "document.querySelectorAll('*').forEach(function (e) {"
+                "  if (e.scrollHeight > e.clientHeight + 20 && e.querySelector('tr')) { e.scrollTop = e.scrollHeight; }"
+                "});")
+            time.sleep(0.8)
+        self.d.execute_script("window.scrollTo(0, 0);")
 
     def _picker_scope(self) -> WebElement:
         """The first header cell, re-resolved each time because the picker may re-render it."""
@@ -304,38 +342,78 @@ class SeleniumQuickHRSite:
         if toggle is None:
             raise ItemProblem("employee picker not found in the first column header")
         toggle.click()
+        self._pause()
 
     def _close_picker(self) -> None:
         header = self._wait(self._header_row, what="calendar header")
         self._visible(header, "th")[2].click()  # clicking a day heading dismisses the picker
+        self._pause()
+
+    def _search_box(self) -> WebElement | bool:
+        """The picker's search input: inside the first header cell, else the one open search box on the page."""
+        wrong = S.WRONG_EMPLOYEE_SEARCH.lstrip("#")
+        scoped = [e for e in self._visible(self._picker_scope(), "input")
+                  if "search" in (e.get_attribute("placeholder") or "").casefold()]
+        if len(scoped) == 1:
+            return scoped[0]
+        anywhere = [e for e in self._visible(self.d, "input")
+                    if "search" in (e.get_attribute("placeholder") or "").casefold()
+                    and e.get_attribute("id") != wrong and not e.find_elements(By.XPATH, "ancestor::*[@role='tooltip']")]
+        return anywhere[0] if len(anywhere) == 1 else False
 
     def _filter_employee(self, staff_id: str, name: str) -> None:
+        self.log(f"{name}: not on the page, using the employee search")
         self._open_picker()
-        search = self._wait(lambda: self._one(self._picker_scope(), S.css("employee_search")), what="picker search")
-        self._fill(search, name)
+        try:
+            search = self._wait(self._search_box, timeout=15, what="picker search box")
+        except ItemProblem as exc:
+            self._outline("search box not found")
+            raise ItemProblem("the employee search box did not appear after opening the picker") from exc
+        search.click()
+        search.clear()
+        for chunk in (name[:3], name[3:]):  # type in two steps so React filters reliably
+            search.send_keys(chunk)
+            self._pause(0.4)
+        if key(search.get_attribute("value") or "") != key(name):
+            raise ItemProblem("typing into the employee search box did not work")
+        self.log(f"{name}: typed into the search box")
         label = f"{name} ({staff_id})"
 
         def choice():
-            boxes = [e for e in self._picker_scope().find_elements(By.CSS_SELECTOR, "input[type=checkbox]")
-                     if key(e.accessible_name or "") == key(label)]
-            if len(boxes) > 1:
-                raise ItemProblem(f"{len(boxes)} picker entries named {label}")
-            return boxes[0] if boxes else False
+            area = search.find_elements(By.XPATH, "ancestor::*[.//input[@type='checkbox']][1]")
+            boxes = (area[0] if area else self._picker_scope()).find_elements(By.CSS_SELECTOR, "input[type=checkbox]")
+            hits = []
+            for box in boxes:
+                text = box.accessible_name or ""
+                if not text:
+                    labels = box.find_elements(By.XPATH, "ancestor::label[1]")
+                    text = labels[0].text if labels else ""
+                if key(text) == key(label):
+                    hits.append(box)
+            if len(hits) > 1:
+                raise ItemProblem(f"{len(hits)} picker entries named {label}")
+            return hits[0] if hits else False
 
         try:
-            box = self._wait(choice, timeout=15, what="picker entry")
+            box = self._wait(choice, timeout=20, what="picker entry")
         except ItemProblem as exc:
+            self._outline("name not in the picker list")
             self._close_picker()
-            raise ItemProblem(f"'{label}' not found in the employee picker (list may be virtualised); review identity") from exc
+            raise ItemProblem(f"'{label}' was not found in the employee search") from exc
         if not box.is_selected():
             target = box if box.is_displayed() else box.find_element(By.XPATH, "ancestor::label[1]")
             target.click()
+            self._pause()
         self._close_picker()
         self._wait(lambda: self._one(self.d, S.css("search_go")), what="Go button").click()
+        self._pause()
         self._wait(lambda: self._rows_for(staff_id, name), what=f"row for {staff_id}")
 
     def _row(self, staff_id: str, name: str) -> WebElement:
         rows = self._rows_for(staff_id, name)
+        if not rows:
+            self._scroll_rows_into_page()
+            rows = self._rows_for(staff_id, name)
         if not rows:
             self._filter_employee(staff_id, name)
             rows = self._rows_for(staff_id, name)
@@ -343,9 +421,38 @@ class SeleniumQuickHRSite:
             raise ItemProblem(f"employee row for {staff_id} not found")
         return rows[0]
 
+    def _pause(self, seconds: float | None = None) -> None:
+        """Small human-speed pause so React can settle and the operator can follow along."""
+        time.sleep(self.step_pause if seconds is None else seconds)
+
+    def _outline(self, reason: str) -> None:
+        """Log the page structure around the employee list, with no names or IDs, to help fix selectors."""
+        try:
+            info = self.d.execute_script("""
+                function shape(e, depth) {
+                  if (!e || depth > 3) return '';
+                  var tag = e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') +
+                            (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\\s+/).slice(0, 3).join('.') : '');
+                  var kids = Array.prototype.slice.call(e.children, 0, 4).map(function (c) { return shape(c, depth + 1); });
+                  return tag + (kids.length ? '[' + kids.join(', ') + ']' : '');
+                }
+                var rows = document.querySelectorAll('tr');
+                var body = Array.prototype.filter.call(rows, function (r) { return r.querySelector('td'); });
+                var inputs = Array.prototype.map.call(document.querySelectorAll('input'), function (i) {
+                  return (i.id || '') + ':' + (i.type || '') + ':' + (i.getAttribute('placeholder') || '') + ':' + (i.offsetParent ? 'shown' : 'hidden');
+                });
+                return {rows: rows.length, bodyRows: body.length,
+                        firstHeaderCell: shape(document.querySelector('tr th'), 0),
+                        firstRowFirstCell: body.length ? shape(body[0].children[0], 0) : '',
+                        inputs: inputs.slice(0, 15)};
+            """)
+            self.log(f"Page outline ({reason}): {info}")
+        except WebDriverException:
+            pass
+
     def _cell(self, staff_id: str, name: str, day: date) -> WebElement:
         mapping = self.show_week(day)
-        cells = self._visible(self._row(staff_id, name), "./td", By.XPATH)
+        cells = self._visible(self._row(staff_id, name), "./td|./th", By.XPATH)
         if len(cells) != 8:
             raise SafetyStop(f"unexpected row layout ({len(cells)} cells)")
         return cells[1 + mapping[day]]
@@ -526,6 +633,10 @@ class SeleniumQuickHRSite:
 
     # --- read-only discovery -----------------------------------------------------------------------
     def discover_employees(self) -> Directory:
+        table = self._discover_from_rows()
+        if table.employees:
+            return table
+        self.log("No staff rows readable on the page; reading the employee picker instead")
         directory = Directory(source="QuickHR employee picker (read-only)", complete=False)
         self._open_picker()
         seen: dict[str, str] = {}
@@ -548,4 +659,21 @@ class SeleniumQuickHRSite:
         self._close_picker()
         directory.employees = [Employee(i, n) for i, n in sorted(seen.items(), key=lambda kv: kv[1].casefold())]
         directory.problems.append("Read from the picker list; confirm the count matches QuickHR before relying on it")
+        return directory
+
+    def _discover_from_rows(self) -> Directory:
+        """Read name (h4) and ID (p) from the first cell of every schedule row on the page."""
+        self._scroll_rows_into_page()
+        seen: dict[str, str] = {}
+        for _, first in self._body_rows():
+            names = [clean(h.text) for h in first.find_elements(By.TAG_NAME, "h4") if clean(h.text)]
+            ids = [clean(p.text) for p in first.find_elements(By.TAG_NAME, "p") if clean(p.text)]
+            if len(names) == 1 and len(ids) >= 1:
+                staff_id = next((i for i in ids if " " not in i), "")
+                if staff_id and seen.get(staff_id, names[0]) == names[0]:
+                    seen[staff_id] = names[0]
+        self.log(f"Read {len(seen)} staff from the schedule rows")
+        directory = Directory(source="QuickHR schedule page (read-only)", complete=False)
+        directory.employees = [Employee(i, n) for i, n in sorted(seen.items(), key=lambda kv: kv[1].casefold())]
+        directory.problems.append("Read from the rows shown on the Schedule page; people not shown there are missing")
         return directory
