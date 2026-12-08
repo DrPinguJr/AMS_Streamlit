@@ -88,6 +88,8 @@ class SeleniumQuickHRSite:
         self.schedule_url = schedule_url
         self._names: dict[str, str] = {}  # staff ID -> name QuickHR shows on that row
         self._announced: set[str] = set()
+        self._all_rows: tuple[str, int] = ("", 0)  # (week, row count) when every row was last loaded
+        self.more_rows_wait = 8.0  # seconds to wait for QuickHR to add more rows after reaching the bottom
         self.rows_settle = 4.0  # rows must stop changing for this long before the list counts as loaded
         self.empty_timeout = 90.0  # give up waiting if the schedule shows no rows at all for this long
         self.step_pause = 0.6  # seconds between steps, so React settles and you can follow along
@@ -290,9 +292,20 @@ class SeleniumQuickHRSite:
         return popup
 
     # --- week navigation ---------------------------------------------------------------------------
+    _HEADER_JS = """
+        var rows = Array.prototype.filter.call(document.querySelectorAll('tr'), function (r) {
+          if (!r.getClientRects().length || getComputedStyle(r).visibility === 'hidden') return false;
+          var n = 0;
+          for (var i = 0; i < r.children.length; i++) {
+            var c = r.children[i];
+            if (c.tagName === 'TH' && c.getClientRects().length) n++;
+          }
+          return n === 8;
+        });
+        return rows.length === 1 ? rows[0] : null;"""
+
     def _header_row(self) -> WebElement | None:
-        rows = [r for r in self._visible(self.d, "tr") if len(self._visible(r, "th")) == 8]
-        return rows[0] if len(rows) == 1 else None
+        return self.d.execute_script(self._HEADER_JS)
 
     def _week_map(self) -> dict[date, int] | bool:
         row = self._header_row()
@@ -336,18 +349,40 @@ class SeleniumQuickHRSite:
         token = re.compile(rf"(?<![\w]){re.escape(staff_id)}(?![\w])")
         return any(token.search(line) for line in lines)
 
-    def _body_rows(self) -> list[tuple[WebElement, WebElement]]:
-        """(row, first cell) for every table row that has day cells."""
+    # One JavaScript call reads every row at once: fast with hundreds of staff rows, and never stale.
+    _ROWS_JS = """
+        var countOnly = arguments[0], out = [];
+        document.querySelectorAll('tr').forEach(function (tr) {
+          var cells = [], hasTd = false;
+          for (var i = 0; i < tr.children.length; i++) {
+            var tag = tr.children[i].tagName;
+            if (tag === 'TD' || tag === 'TH') cells.push(tr.children[i]);
+            if (tag === 'TD') hasTd = true;
+          }
+          if (cells.length < 8 || !hasTd) return;
+          if (countOnly) { out.push(0); return; }
+          var first = cells[0];
+          var texts = function (sel) {
+            return Array.prototype.map.call(first.querySelectorAll(sel), function (e) { return e.innerText || ''; });
+          };
+          out.push([tr, first.innerText || '', texts('h4'), texts('p')]);
+        });
+        return countOnly ? out.length : out;"""
+
+    def _row_snapshot(self) -> list[tuple[WebElement, list[str], list[str], list[str]]]:
+        """(row, identity lines, h4 texts, p texts) for every table row that has day cells."""
         out = []
-        for tr in self.d.find_elements(By.CSS_SELECTOR, "tr"):
-            cells = tr.find_elements(By.XPATH, "./td|./th")
-            if len(cells) >= 8 and tr.find_elements(By.XPATH, "./td"):
-                out.append((tr, cells[0]))
+        for tr, text, heads, paras in self.d.execute_script(self._ROWS_JS, False) or []:
+            out.append((tr, [clean(line) for line in text.splitlines() if clean(line)],
+                        [clean(h) for h in heads if clean(h)], [clean(p) for p in paras if clean(p)]))
         return out
 
-    def _row_name(self, first: WebElement, lines: list[str], staff_id: str) -> str:
+    def _row_count(self) -> int:
+        return int(self.d.execute_script(self._ROWS_JS, True) or 0)
+
+    @staticmethod
+    def _row_name(heads: list[str], lines: list[str], staff_id: str) -> str:
         """The name QuickHR shows in a row's first cell."""
-        heads = [clean(h.text) for h in first.find_elements(By.TAG_NAME, "h4") if clean(h.text)]
         if len(heads) == 1:
             return heads[0]
         others = [line for line in lines if staff_id not in line]
@@ -359,11 +394,10 @@ class SeleniumQuickHRSite:
     def _rows_for(self, staff_id: str, name: str) -> list[WebElement]:
         """Rows whose first cell shows this staff ID. ``name`` '' means match by ID only."""
         matches = []
-        for tr, first in self._body_rows():
-            lines = self._identity_lines(first)
+        for tr, lines, heads, _ in self._row_snapshot():
             if not self._has_id(lines, staff_id):
                 continue
-            shown = self._row_name(first, lines, staff_id)
+            shown = self._row_name(heads, lines, staff_id)
             if name and key(shown) != key(name) and not any(key(line) == key(name) for line in lines):
                 raise ItemProblem(f"the row with ID {staff_id} shows a different name ({shown})")
             if shown:
@@ -382,7 +416,7 @@ class SeleniumQuickHRSite:
         last, stable_since, said = -1, time.monotonic(), 0.0
         while time.monotonic() < deadline:
             try:
-                count = len(self._body_rows())
+                count = self._row_count()
             except WebDriverException:
                 count = -1
             now = time.monotonic()
@@ -402,8 +436,8 @@ class SeleniumQuickHRSite:
         self.log(f"Schedule still loading after {int(timeout)} s; continuing with {max(last, 0)} rows")
         return max(last, 0)
 
-    _FIND_SCROLLER = """
-        var best = null, most = 0;
+    _SCROLL_JS = """
+        var where = arguments[0], best = null, most = 0;
         document.querySelectorAll('*').forEach(function (e) {
           var oy = getComputedStyle(e).overflowY;
           if ((oy === 'auto' || oy === 'scroll') && e.scrollHeight > e.clientHeight + 20) {
@@ -411,51 +445,66 @@ class SeleniumQuickHRSite:
             if (n > most) { most = n; best = e; }
           }
         });
-        return best;"""
+        var page = document.scrollingElement || document.documentElement;
+        [best, page].forEach(function (box) {
+          if (!box) return;
+          if (where === 'top') box.scrollTop = 0;
+          else if (where === 'nudge') box.scrollTop = Math.max(box.scrollTop - 400, 0);
+          else box.scrollTop = box.scrollHeight;
+        });"""
 
-    def _scroll_position(self, box) -> float:
-        return float(self.d.execute_script("return arguments[0] ? arguments[0].scrollTop : window.scrollY;", box) or 0)
+    def _picker_value(self) -> str:
+        picker = self._one(self.d, S.css("date_picker"))
+        return (picker.get_attribute("value") or "") if picker is not None else ""
 
-    def _scroll_step(self, box) -> None:
-        self.d.execute_script(
-            "var b = arguments[0];"
-            "if (b) { b.scrollTop = b.scrollTop + Math.max(b.clientHeight * 0.7, 200); }"
-            "else { window.scrollBy(0, Math.max(window.innerHeight * 0.7, 200)); }", box)
+    def load_all_rows(self) -> int:
+        """QuickHR adds about 20 staff rows each time the page reaches the bottom. Scroll until no more come.
 
-    def _scroll_top(self, box) -> None:
-        self.d.execute_script("if (arguments[0]) { arguments[0].scrollTop = 0; } else { window.scrollTo(0, 0); }", box)
-
-    def _scan(self, found: Callable[[], object], what: str, max_steps: int = 400) -> object:
-        """Scroll the employee list from the top, a screen at a time, until ``found()`` returns something.
-
-        Rows are checked at every step (works even if only on-screen rows exist), and the end of the
-        list is detected when scrolling stops moving after waiting for more rows to load.
+        Done once per week (again only if the page was reloaded), so every later lookup is instant.
         """
-        box = self.d.execute_script(self._FIND_SCROLLER)
-        self.log(f"Scrolling the {'table' if box else 'page'} to find {what}")
-        self._scroll_top(box)
-        self._pause()
-        for step in range(max_steps):
-            result = found()
-            if result:
-                return result
-            before = self._scroll_position(box)
-            self._scroll_step(box)
-            self._pause(0.5)
-            if self._scroll_position(box) <= before:
-                self._pause(3.0)  # bottom reached: give QuickHR time to load more rows
-                self._scroll_step(box)
-                self._pause(0.5)
-                if self._scroll_position(box) <= before:
-                    result = found()
-                    if not result:
-                        self.log(f"Reached the end of the list after {step + 1} scrolls; {what} not found")
-                    return result
-            if step and step % 10 == 0:
-                self.log(f"Still scrolling ({step} screens so far)")
-        self.log(f"Stopped scrolling after {max_steps} screens; {what} not found")
-        return None
+        week, count = self._picker_value(), self._row_count()
+        if week and self._all_rows[0] == week and count >= self._all_rows[1]:
+            return count
+        self.log(f"Loading every staff row for the week of {week} (scrolling down until no more appear)...")
+        quiet = 0
+        while quiet < 3:  # QuickHR sometimes pauses for several seconds between batches
+            self.d.execute_script(self._SCROLL_JS, "nudge")  # move up a little first so the page sees a scroll
+            self.d.execute_script(self._SCROLL_JS, "bottom")
+            deadline = time.monotonic() + self.more_rows_wait
+            grew = False
+            while time.monotonic() < deadline:
+                time.sleep(0.5)
+                self._snap()
+                now = self._row_count()
+                if now > count:
+                    count, grew = now, True
+                    break
+            quiet = 0 if grew else quiet + 1
+            if grew and count % 100 < 20:
+                self.log(f"  {count} rows so far")
+        self.d.execute_script(self._SCROLL_JS, "top")
+        self._all_rows = (week, count)
+        self.log(f"All {count} staff rows loaded")
+        return count
 
+    def _row(self, staff_id: str, name: str) -> WebElement:
+        rows = self._rows_for(staff_id, name)
+        if not rows:
+            self.wait_for_rows_loaded()
+            rows = self._rows_for(staff_id, name)
+        if not rows:
+            self.load_all_rows()
+            rows = self._rows_for(staff_id, name)
+        if len(rows) != 1:
+            raise ItemProblem(f"{name or staff_id} ({staff_id}) is not on the QuickHR schedule for the week of "
+                              f"{self._picker_value()} (checked all {self._row_count()} rows)")
+        if staff_id not in self._announced:
+            self._announced.add(staff_id)
+            self.log(f"Found {self.known_name(staff_id) or name} ({staff_id}) on the schedule")
+        self.d.execute_script("arguments[0].scrollIntoView({block: 'center'});", rows[0])
+        return rows[0]
+
+    # The employee picker is only used to read names when the page shows no rows at all.
     def _picker_scope(self) -> WebElement:
         """The first header cell, re-resolved each time because the picker may re-render it."""
         header = self._wait(self._header_row, what="calendar header")
@@ -474,86 +523,6 @@ class SeleniumQuickHRSite:
         header = self._wait(self._header_row, what="calendar header")
         self._visible(header, "th")[2].click()  # clicking a day heading dismisses the picker
         self._pause()
-
-    def _search_box(self) -> WebElement | bool:
-        """The picker's search input: inside the first header cell, else the one open search box on the page."""
-        wrong = S.WRONG_EMPLOYEE_SEARCH.lstrip("#")
-        scoped = [e for e in self._visible(self._picker_scope(), "input")
-                  if "search" in (e.get_attribute("placeholder") or "").casefold()]
-        if len(scoped) == 1:
-            return scoped[0]
-        anywhere = [e for e in self._visible(self.d, "input")
-                    if "search" in (e.get_attribute("placeholder") or "").casefold()
-                    and e.get_attribute("id") != wrong and not e.find_elements(By.XPATH, "ancestor::*[@role='tooltip']")]
-        return anywhere[0] if len(anywhere) == 1 else False
-
-    def _filter_employee(self, staff_id: str, name: str) -> None:
-        who = name or staff_id
-        self.log(f"{who}: not found on the schedule, trying the employee search")
-        self._open_picker()
-        try:
-            search = self._wait(self._search_box, timeout=15, what="picker search box")
-        except ItemProblem as exc:
-            self._outline("search box not found")
-            raise ItemProblem("the employee search box did not appear after opening the picker") from exc
-        search.click()
-        search.clear()
-        for chunk in (who[:3], who[3:]):  # type in two steps so React filters reliably
-            search.send_keys(chunk)
-            self._pause(0.4)
-        if key(search.get_attribute("value") or "") != key(who):
-            raise ItemProblem("typing into the employee search box did not work")
-        self.log(f"{who}: typed into the search box")
-        label = f"{name} ({staff_id})"
-        suffix = f"({staff_id})".casefold()
-
-        def choice():
-            area = search.find_elements(By.XPATH, "ancestor::*[.//input[@type='checkbox']][1]")
-            boxes = (area[0] if area else self._picker_scope()).find_elements(By.CSS_SELECTOR, "input[type=checkbox]")
-            hits = []
-            for box in boxes:
-                text = box.accessible_name or ""
-                if not text:
-                    labels = box.find_elements(By.XPATH, "ancestor::label[1]")
-                    text = labels[0].text if labels else ""
-                if (key(text) == key(label)) if name else key(text).endswith(suffix):
-                    hits.append(box)
-            if len(hits) > 1:
-                raise ItemProblem(f"{len(hits)} picker entries named {label}")
-            return hits[0] if hits else False
-
-        try:
-            box = self._wait(choice, timeout=20, what="picker entry")
-        except ItemProblem as exc:
-            self._outline("name not in the picker list")
-            self._close_picker()
-            raise ItemProblem(f"'{label}' was not found in the employee search") from exc
-        if not box.is_selected():
-            target = box if box.is_displayed() else box.find_element(By.XPATH, "ancestor::label[1]")
-            target.click()
-            self._pause()
-        self._close_picker()
-        self._wait(lambda: self._one(self.d, S.css("search_go")), what="Go button").click()
-        self._pause()
-        self._wait(lambda: self._rows_for(staff_id, name), what=f"row for {staff_id}")
-
-    def _row(self, staff_id: str, name: str) -> WebElement:
-        rows = self._rows_for(staff_id, name)
-        if not rows:
-            self.wait_for_rows_loaded()
-            rows = self._rows_for(staff_id, name)
-        if not rows:
-            rows = self._scan(lambda: self._rows_for(staff_id, name), f"{name or staff_id} ({staff_id})") or []
-        if not rows:
-            self._filter_employee(staff_id, name)
-            rows = self._rows_for(staff_id, name)
-        if len(rows) != 1:
-            raise ItemProblem(f"employee row for {staff_id} not found")
-        if staff_id not in self._announced:
-            self._announced.add(staff_id)
-            self.log(f"Found {self.known_name(staff_id) or name} ({staff_id}) on the schedule")
-        self.d.execute_script("arguments[0].scrollIntoView({block: 'center'});", rows[0])
-        return rows[0]
 
     def _pause(self, seconds: float | None = None) -> None:
         """Small human-speed pause so React can settle and the operator can follow along."""
@@ -587,6 +556,8 @@ class SeleniumQuickHRSite:
 
     def _cell(self, staff_id: str, name: str, day: date) -> WebElement:
         mapping = self.show_week(day)
+        # Load the whole list first: rows added while hovering a shift re-draw the table and hide its "+".
+        self.load_all_rows()
         cells = self._visible(self._row(staff_id, name), "./td|./th", By.XPATH)
         if len(cells) != 8:
             raise SafetyStop(f"unexpected row layout ({len(cells)} cells)")
@@ -662,11 +633,12 @@ class SeleniumQuickHRSite:
             cards = self._cards_in(cell)
             order = [anchor, *[i for i in range(len(cards)) if i != anchor]] if anchor < len(cards) else []
             for index in order:
-                target = self._cards_in(cell)[index]
-                ActionChains(self.d).move_to_element(target).perform()
-
-                def card_plus(target=target):
-                    ready = [b for b in target.find_elements(By.CSS_SELECTOR, S.css("card_add_button"))
+                def card_plus(index=index):
+                    cards = self._cards_in(cell)
+                    if index >= len(cards):
+                        return False
+                    ActionChains(self.d).move_to_element(cards[index]).perform()  # hover again on every check
+                    ready = [b for b in cards[index].find_elements(By.CSS_SELECTOR, S.css("card_add_button"))
                              if b.is_displayed() and b.is_enabled()]
                     return ready[0] if len(ready) == 1 else False
                 try:
@@ -826,21 +798,15 @@ class SeleniumQuickHRSite:
         return directory
 
     def _discover_from_rows(self) -> Directory:
-        """Read name (h4) and ID (p) from the first cell of every schedule row on the page."""
+        """Read name (h4) and ID (p) from the first cell of every schedule row, after loading them all."""
         self.wait_for_rows_loaded()
+        self.load_all_rows()
         seen: dict[str, str] = {}
-
-        def collect():
-            for _, first in self._body_rows():
-                names = [clean(h.text) for h in first.find_elements(By.TAG_NAME, "h4") if clean(h.text)]
-                ids = [clean(p.text) for p in first.find_elements(By.TAG_NAME, "p") if clean(p.text)]
-                if len(names) == 1 and ids:
-                    staff_id = next((i for i in ids if " " not in i), "")
-                    if staff_id and seen.get(staff_id, names[0]) == names[0]:
-                        seen[staff_id] = names[0]
-            return None  # keep scrolling to the end of the list
-
-        self._scan(collect, "every staff row")
+        for _, _lines, heads, paras in self._row_snapshot():
+            if len(heads) == 1 and paras:
+                staff_id = next((i for i in paras if " " not in i), "")
+                if staff_id and seen.get(staff_id, heads[0]) == heads[0]:
+                    seen[staff_id] = heads[0]
         self.log(f"Read {len(seen)} staff from the schedule rows")
         directory = Directory(source="QuickHR schedule page (read-only)", complete=False)
         directory.employees = [Employee(i, n) for i, n in sorted(seen.items(), key=lambda kv: kv[1].casefold())]

@@ -368,3 +368,17 @@ def test_add_anyway_without_add_control_needs_manual_add(one_item) -> None:
     site = FakeSite({(item.staff_id, item.day): [Card("", "", "-")]}, anchor_add=False)
     progress, _ = run(site, one_item, add_anyway=True)
     assert statuses(progress, one_item) == ["NEEDS_MANUAL_ADD"] and site.clicks == 0
+
+
+def test_closing_chrome_stops_the_run_instead_of_failing_every_shift(floaters) -> None:
+    class NoSuchWindowException(Exception):
+        pass
+
+    class ClosedSite(FakeSite):
+        def read_cards(self, staff_id, name, day):
+            raise NoSuchWindowException("no such window: target window already closed")
+
+    site = ClosedSite()
+    progress, _ = run(site, floaters)
+    assert progress.state == "STOPPED" and "Chrome window was closed" in progress.message
+    assert statuses(progress, floaters) == ["CANCELLED"] * len(floaters) and site.clicks == 0

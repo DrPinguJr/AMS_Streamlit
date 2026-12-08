@@ -53,7 +53,7 @@ def server():
     httpd.shutdown()
 
 
-@pytest.fixture(params=["rows shown", "?filtered", "?slow"])
+@pytest.fixture(params=["rows shown", "?filtered", "?slow", "?scroll"])
 def site_factory(server, request):
     from QuickHR.roster_importer.browser import SeleniumQuickHRSite
 
@@ -66,6 +66,7 @@ def site_factory(server, request):
         site.step_pause = 0.05
         site.rows_settle = 0.5
         site.empty_timeout = 2
+        site.more_rows_wait = 1.5
         original_quit = site.quit
 
         def keep_state_then_quit():
@@ -103,6 +104,13 @@ def test_validate_then_apply_floaters_and_normal_shift(site_factory) -> None:
     _, plan = plan_for({"E43": "Evan Fixture", "E44": "Evan Fixture", "F5": "Alice Example"})
     items = plan.ready  # Evan FAS + FPS on 19 Dec, Alice NAS on 20 Dec; picker starts on the 7 Dec week
 
+    if site_factory.query == "?filtered":
+        # A schedule that lists nobody: each shift fails clearly; the picker filter is never used to hunt for rows.
+        progress = run(site_factory, items, mode=MODE_VALIDATE)
+        assert {progress.results[i.key][0] for i in items} == {"FAILED"}, progress.results
+        assert all("is not on the QuickHR schedule" in progress.results[i.key][1] for i in items)
+        return
+
     progress = run(site_factory, items, mode=MODE_VALIDATE)
     assert progress.state == "DONE", progress.message
     assert [progress.results[i.key][0] for i in items] == ["READY"] * 3, progress.results
@@ -125,6 +133,8 @@ def test_discovery_reads_the_picker(site_factory) -> None:
     assert directory.source.startswith(expected)
     assert {("SYN_005", "Evan Fixture"), ("SYN_001", "Alice Example"), ("SYN_002", "Bala Sample")} <= {
         (e.staff_id, e.name) for e in directory.employees}
+    if site_factory.query == "?scroll":
+        assert len(directory.employees) == 63  # every row, not just the first 20 shown
 
 
 def test_employee_map_by_id_only_on_a_slow_page(site_factory) -> None:
@@ -157,3 +167,13 @@ def test_hidden_browser_sends_live_view_pictures(site_factory) -> None:
     progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
     assert progress.state == "DONE", progress.message
     assert progress.frame and progress.frame.startswith(b"\x89PNG")
+
+
+def test_rows_far_down_a_long_list_are_found_in_every_week(site_factory) -> None:
+    if site_factory.query != "?scroll":
+        pytest.skip("covered by the page that loads rows as you scroll")
+    # Alice is row 62 of 63; the page shows 20 rows at first and starts over in each new week.
+    _, plan = plan_for({"C5": "Alice Example", "J5": "Alice Example", "Q5": "Alice Example"})
+    progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
+    assert [progress.results[i.key][0] for i in plan.ready] == ["READY"] * 3, (progress.results, progress.log[-10:])
+    assert sum("All 63 staff rows loaded" in line for line in progress.log) == 3  # once per week, not per shift

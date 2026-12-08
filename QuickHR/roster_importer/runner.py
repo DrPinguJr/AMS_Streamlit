@@ -170,6 +170,13 @@ class RunRequest:
     add_anyway: bool = False  # add even when the cell already has shifts (they are never edited or deleted)
 
 
+def _browser_gone(exc: Exception) -> bool:
+    """True when Chrome itself was closed or crashed: every later step would fail the same way."""
+    text = str(exc).casefold()
+    return type(exc).__name__ in ("NoSuchWindowException", "InvalidSessionIdException") or any(
+        phrase in text for phrase in ("no such window", "invalid session id", "chrome not reachable"))
+
+
 def check_request(request: RunRequest) -> None:
     """Raise RunRejected unless the request may start. Called again before every write."""
     if request.mode not in (MODE_VALIDATE, MODE_APPLY):
@@ -300,6 +307,8 @@ class Runner:
                 if item.key in self._clicked:
                     self._finish(item, UNKNOWN, f"error after Assign: {type(exc).__name__}; reread before any retry")
                     raise SafetyStop("uncertain write; reconcile before continuing") from exc
+                if _browser_gone(exc):
+                    raise SafetyStop("the Chrome window was closed, so the run stopped") from exc
                 status, note = FAILED, f"{type(exc).__name__}: {_safe(str(exc))}"
                 self._close_quietly(site)
             self._finish(item, status, note)

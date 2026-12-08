@@ -97,7 +97,7 @@ function renderBody() {
   });
 }
 
-function move(days) { state.datesReady = false; setTimeout(() => { state.start = addDays(state.start, days); renderHeader(); renderBody(); }, 150); }
+function move(days) { state.datesReady = false; setTimeout(() => { state.start = addDays(state.start, days); if (state.reset) state.reset(); renderHeader(); renderBody(); }, 150); }
 document.querySelector(".hNT-schdeuleDatepickerPrev").onclick = () => move(-7);
 document.querySelector(".hNT-schdeuleDatepickerNext").onclick = () => move(7);
 
@@ -146,6 +146,7 @@ function closePopup() { const p = document.getElementById("popup"); if (p) p.rem
 
 // By default every employee row is shown when the page opens; "?filtered" starts with none shown.
 // "?slow" adds 40 filler staff and loads the rows in batches, like the real page loading slowly.
+// "?scroll" adds 60 filler staff and only shows more rows as the page is scrolled to the bottom.
 if (location.search.includes("slow")) {
   const fillers = Array.from({length: 40}, (_, i) => ({id: "FIL_" + String(i).padStart(3, "0"), name: "Filler Person " + i}));
   state.employees = [...fillers, ...state.employees];
@@ -157,6 +158,24 @@ if (location.search.includes("slow")) {
     if (loaded < state.employees.length) setTimeout(batch, 400);
   };
   setTimeout(batch, 800);
+} else if (location.search.includes("scroll")) {
+  // Like the real page: 20 rows at first, 20 more each time the window reaches the bottom; a new week starts over.
+  const fillers = Array.from({length: 60}, (_, i) => ({id: "FIL_" + String(i).padStart(3, "0"), name: "Filler Person " + i}));
+  state.employees = [...fillers, ...state.employees];
+  state.reset = () => { state.limit = 20; state.shown = new Set(state.employees.slice(0, 20).map(e => e.id)); };
+  state.reset();
+  let loading = false;
+  window.addEventListener("scroll", () => {
+    if (loading || state.limit >= state.employees.length) return;
+    if (window.innerHeight + window.scrollY < document.documentElement.scrollHeight - 50) return;
+    loading = true;
+    setTimeout(() => {
+      state.limit += 20;
+      state.employees.slice(0, state.limit).forEach(e => state.shown.add(e.id));
+      renderBody();
+      loading = false;
+    }, 300);
+  });
 } else if (!location.search.includes("filtered")) {
   state.shown = new Set(state.employees.map(e => e.id));
 }
