@@ -274,13 +274,17 @@ class SeleniumQuickHRSite:
             if day in mapping:
                 return mapping
             old = self._one(self.d, S.css("date_picker")).get_attribute("value")
-            control = S.css("week_next") if day > max(mapping) else S.css("week_prev")
+            forward = day > max(mapping)
+            control = S.css("week_next") if forward else S.css("week_prev")
+            self.log(f"{day:%d %b} is not on this week ({old}); pressing {'next' if forward else 'previous'} week")
             self._wait(lambda: self._one(self.d, control), what="week arrow").click()
             try:
                 self._wait(lambda: self._one(self.d, S.css("date_picker")).get_attribute("value") != old,
                            timeout=60, what="week change")
             except ItemProblem as exc:
                 raise SafetyStop("week navigation made no progress") from exc
+            self._wait(self._week_map, timeout=120, what="new week headings")
+            self.wait_for_rows_loaded()  # the new week loads slowly; let it finish before touching cells
         raise SafetyStop("week navigation limit reached")
 
     # --- employee row ------------------------------------------------------------------------------
@@ -586,7 +590,30 @@ class SeleniumQuickHRSite:
                     break  # it opened before the element went stale
                 if attempt == 1:
                     raise ItemProblem("cell kept changing while opening Add")
-        self._wait(lambda: self._one(self.d, S.css("popup")), timeout=10, what="schedule popup")
+        self._wait(lambda: self._one(self.d, S.css("popup")), timeout=20, what="schedule popup")
+        if self._wait_for_popup_date(day):
+            return
+        # QuickHR sometimes opens the box before it knows the date: close it, let the page settle, try once more.
+        self.log(f"The add box opened without its date; closing it and trying {day:%d %b} again")
+        self.close_popup()
+        self.wait_for_rows_loaded()
+        self._open_add_once(staff_id, name, day, anchor)
+        self._wait(lambda: self._one(self.d, S.css("popup")), timeout=20, what="schedule popup")
+        if not self._wait_for_popup_date(day):
+            raise ItemProblem("the add box opened without its date twice")
+
+    def _wait_for_popup_date(self, day: date, timeout: float = 30.0) -> bool:
+        """Wait until the popup heading shows the date (e.g. 'Schedule for Sat, 19 Dec')."""
+        wanted = key(f"schedule for {day:%a, %d %b}")
+
+        def ready():
+            popup = self._one(self.d, S.css("popup"))
+            return popup is not None and any(key(h.text).endswith(wanted) for h in self._visible(popup, "h3"))
+        try:
+            self._wait(ready, timeout=timeout, what="date in the add box")
+            return True
+        except ItemProblem:
+            return False
 
     def _open_add_once(self, staff_id: str, name: str, day: date, anchor: int | None) -> None:
         cell = self._cell(staff_id, name, day)

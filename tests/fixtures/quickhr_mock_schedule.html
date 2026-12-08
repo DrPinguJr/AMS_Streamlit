@@ -97,7 +97,7 @@ function renderBody() {
   });
 }
 
-function move(days) { setTimeout(() => { state.start = addDays(state.start, days); renderHeader(); renderBody(); }, 150); }
+function move(days) { state.datesReady = false; setTimeout(() => { state.start = addDays(state.start, days); renderHeader(); renderBody(); }, 150); }
 document.querySelector(".hNT-schdeuleDatepickerPrev").onclick = () => move(-7);
 document.querySelector(".hNT-schdeuleDatepickerNext").onclick = () => move(7);
 
@@ -108,13 +108,15 @@ function openPopup(id, day) {
   const heading = `${e.name} Schedule for ${DAY[d.getDay()]}, ${String(d.getDate()).padStart(2, "0")} ${MON[d.getMonth()]}`;
   const p = document.createElement("div");
   p.id = "popup"; p.setAttribute("role", "tooltip");
-  p.innerHTML = `<h3>${esc(heading)}</h3><div class="css-ctrl"><div class="css-1dimb5e-singleValue" style="display:none"></div>` +
+  const late = location.search.includes("slow") && !state.datesReady;
+  p.innerHTML = `<h3>${esc(late ? e.name + " Schedule for" : heading)}</h3><div class="css-ctrl"><div class="css-1dimb5e-singleValue" style="display:none"></div>` +
     `<input id="react-select-5-input" role="combobox" aria-controls="react-select-5-listbox"></div>` +
     `<div id="react-select-5-listbox" role="listbox"></div>` +
     `<label>In Time <input aria-label="In Time" disabled value=""></label><label>Out Time <input aria-label="Out Time" disabled value=""></label>` +
     `<label>Break <input aria-label="Break" disabled value=""></label><label>Supervisor <input aria-label="Supervisor" disabled value="Lead One"></label>` +
     `<label><input type="checkbox"> Send Notifications</label><button>Cancel</button><button>Assign</button>`;
   document.body.appendChild(p);
+  if (late) { setTimeout(() => { p.querySelector("h3").textContent = heading; state.datesReady = true; }, 1500); }
   const input = p.querySelector("input[role=combobox]");
   const list = p.querySelector("[role=listbox]");
   let chosen = null;

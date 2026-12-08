@@ -136,3 +136,15 @@ def test_employee_map_by_id_only_on_a_slow_page(site_factory) -> None:
     _, plan = plan_for({"F5": "Ev"}, aliases=[Alias("Ev", "SYN_005")], directory_obj=Directory())
     progress = run(site_factory, plan.ready)
     assert [progress.results[i.key][0] for i in plan.ready] == ["ASSIGNED_VERIFIED"], (progress.results, progress.log[-8:])
+
+
+def test_a_whole_month_moves_week_by_week(site_factory) -> None:
+    if site_factory.query != "":
+        pytest.skip("one page variant is enough")
+    # 17, 24 and 31 Dec: three different weeks; the page starts on the week of 7 Dec.
+    _, plan = plan_for({"C5": "Alice Example", "J5": "Alice Example", "Q5": "Alice Example"})
+    progress = run(site_factory, plan.ready)
+    assert [progress.results[i.key][0] for i in plan.ready] == ["ASSIGNED_VERIFIED"] * 3, progress.results
+    cards = site_factory.sites[-1].final_state["cards"]
+    assert {"SYN_001|2026-12-17", "SYN_001|2026-12-24", "SYN_001|2026-12-31"} <= set(cards)
+    assert sum("pressing next week" in line for line in progress.log) == 3  # 7→14→21→28 Dec
