@@ -138,8 +138,9 @@ week navigation, finding the employee row by staff ID, opening Add on an empty d
 GBTB-MASCOT-FT, and reading In/Out time (10:00–21:00) and Break (60), then closed the popup
 without saving. Days that already had a placeholder shift ("PJT - HELIO FITNESS", no shift name,
 "-" hours) were skipped at the time; the simple page now adds next to them instead.
-Still unverified: actually clicking Assign, adding on an occupied day via a card's "+", OTP, and
-QuickHR's error messages.
+A later Test run (8 Dec 2026) checked all 9 shifts in the test roster across two weeks, opening the
+add box on top of the placeholder shift each time, with the expected template, times and breaks.
+Still unverified: actually clicking Assign (the first real save), OTP, and QuickHR's error messages.
 
 No automated live test has been run. Python automation and the new templates have **not** been
 live-tested against QuickHR. The Selenium adapter was exercised end-to-end only against a local
