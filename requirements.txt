@@ -9,4 +9,6 @@ docxtpl>=0.20.0
 # Imported directly by the contract engine to cache compiled templates.
 jinja2>=3.1
 pywin32>=306; platform_system == "Windows"
+# QuickHR roster importer browser automation (tested with 4.54.0).
+selenium>=4.54,<5
 pytest

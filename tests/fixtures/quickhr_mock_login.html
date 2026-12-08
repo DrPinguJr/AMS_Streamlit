@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- Synthetic login stand-in. NOT QuickHR. -->
+<html><head><meta charset="utf-8"><title>Mock Login</title></head>
+<body>
+<a href="#password_login" id="pwlink">Login with password</a>
+<div id="password_login" hidden>
+  <input id="inputName"><input id="inputPassword" type="password"><button id="validate_login_lb">Login</button>
+</div>
+<div id="companies" hidden>
+  <a id="sel_249133" class="submitC" href="/view_profile.php?sandbox">Sandbox Company</a>
+  <a id="sel_244537" class="submitC" href="/view_profile.php">Antares Management Services Pte Ltd</a>
+</div>
+<script>
+document.getElementById("pwlink").onclick = () => { document.getElementById("password_login").hidden = false; };
+document.getElementById("validate_login_lb").onclick = () => {
+  window.loginClicks = (window.loginClicks || 0) + 1;
+  document.getElementById("password_login").hidden = true;
+  document.getElementById("companies").hidden = false;
+};
+</script>
+</body></html>

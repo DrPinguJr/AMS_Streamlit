@@ -50,12 +50,11 @@ SECTIONS: list[WorkspaceSection] = [
         "Quick, everyday HR tools.",
         [
             WorkspacePage(
-                "QuickHR/Overview.py",
-                "QuickHR",
-                ":material/badge:",
-                "Everyday HR tools are on the way.",
-                url_path="quickhr",
-                coming_soon=True,
+                "QuickHR/pages/Roster_Importer.py",
+                "Roster Importer",
+                ":material/calendar_month:",
+                "Turn the GBTB roster workbook into reviewed QuickHR schedule assignments.",
+                url_path="roster-importer",
             ),
         ],
     ),

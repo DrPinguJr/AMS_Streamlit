@@ -1,1 +1,4 @@
 libreoffice
+# QuickHR roster importer: headless Chromium and its matching driver (Debian packages).
+chromium
+chromium-driver

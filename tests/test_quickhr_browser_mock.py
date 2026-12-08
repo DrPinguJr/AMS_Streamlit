@@ -1,0 +1,120 @@
+"""Run the real Selenium adapter against a local synthetic page shaped like QuickHR.
+
+This proves the adapter's waits, hover/add, popup and reconciliation code paths
+execute. It does NOT prove the live QuickHR selectors; see QuickHR/README.md.
+Skipped automatically when Chrome cannot start.
+"""
+
+from __future__ import annotations
+
+import queue
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from QuickHR.roster_importer.journal import Journal
+from QuickHR.roster_importer.runner import MODE_APPLY, MODE_VALIDATE, Progress, Runner, run_discovery
+from tests.quickhr_helpers import COMPANY, plan_for
+from tests.test_quickhr_runner import make_request
+
+FIXTURES = Path(__file__).parent / "fixtures"
+ROUTES = {
+    "/": "quickhr_mock_login.html",
+    "/view_profile.php": "quickhr_mock_login.html",
+    "/timesheet-module/schedule/": "quickhr_mock_schedule.html",
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802
+        name = ROUTES.get(self.path.split("?")[0])
+        if name is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        body = (FIXTURES / name).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture(scope="module")
+def server():
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    httpd.shutdown()
+
+
+@pytest.fixture
+def site_factory(server):
+    from QuickHR.roster_importer.browser import SeleniumQuickHRSite
+
+    sites = []
+
+    def factory():
+        site = SeleniumQuickHRSite(company_id=COMPANY, headless=True, wait_seconds=8,
+                                   base_url=server + "/", schedule_url=server + "/timesheet-module/schedule/")
+        original_quit = site.quit
+
+        def keep_state_then_quit():
+            site.final_state = None
+            if site.driver is not None:
+                site.final_state = site.driver.execute_script(
+                    "return window.state ? {assigns: state.assigns, cards: state.cards} : null")
+            original_quit()
+
+        site.quit = keep_state_then_quit
+        sites.append(site)
+        return site
+
+    try:
+        probe = factory()
+        probe.start()
+        probe.quit()
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"Chrome unavailable: {type(exc).__name__}")
+    sites.clear()
+    factory.sites = sites
+    return factory
+
+
+def run(factory, items, mode=MODE_APPLY, journal=None):
+    progress = Progress()
+    request = make_request(items, mode=mode, allow_live=(mode == MODE_APPLY))
+    Runner(factory, request, journal or Journal(COMPANY), progress, threading.Event(), queue.Queue(),
+           assign_timeout=8).run()
+    return progress
+
+
+def test_validate_then_apply_floaters_and_normal_shift(site_factory) -> None:
+    _, plan = plan_for({"E43": "Evan Fixture", "E44": "Evan Fixture", "F5": "Alice Example"})
+    items = plan.ready  # Evan FAS + FPS on 19 Dec, Alice NAS on 20 Dec; picker starts on the 7 Dec week
+
+    progress = run(site_factory, items, mode=MODE_VALIDATE)
+    assert progress.state == "DONE", progress.message
+    assert [progress.results[i.key][0] for i in items] == ["READY"] * 3, progress.results
+    assert site_factory.sites[-1].final_state["assigns"] == 0
+
+    progress = run(site_factory, items)
+    assert progress.state == "DONE", progress.message
+    assert [progress.results[i.key][0] for i in items] == ["ASSIGNED_VERIFIED"] * 3, progress.results
+    state = site_factory.sites[-1].final_state
+    assert state["assigns"] == 3
+    evan = state["cards"]["SYN_005|2026-12-19"]
+    assert [c["shift"] for c in evan] == ["GBTB-FLOATER-AM", "GBTB-FLOATER-PM"]
+
+
+def test_discovery_reads_the_picker(site_factory) -> None:
+    progress = Progress()
+    directory = run_discovery(site_factory, "operator@example.test", "x", COMPANY, progress, queue.Queue())
+    assert progress.state == "DONE", progress.message
+    assert {(e.staff_id, e.name) for e in directory.employees} == {
+        ("SYN_005", "Evan Fixture"), ("SYN_001", "Alice Example"), ("SYN_002", "Bala Sample")}

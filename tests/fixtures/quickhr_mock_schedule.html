@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- Synthetic stand-in for the QuickHR Schedule page, built from the documented locators.
+     It is NOT QuickHR; it only lets the Selenium adapter run end to end in tests. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Mock Schedule</title>
+<style>
+  body { font-family: sans-serif; }
+  td, th { border: 1px solid #ccc; width: 150px; height: 70px; vertical-align: top; position: relative; }
+  .ui-droppable > button.sch-add { display: none; width: 20px; height: 20px; }
+  .ui-droppable.empty:hover > button.sch-add { display: inline-block; }
+  .details { border: 1px solid #8a8; margin: 2px; padding: 2px; position: relative; }
+  .opt-toolbar { display: none; }
+  .details:hover .opt-toolbar { display: block; }
+  .opt-toolbar button { width: 18px; height: 18px; }
+  .dropdown-content[hidden] { display: none; }
+  #popup { position: absolute; top: 20px; left: 700px; background: #fff; border: 2px solid #333; padding: 8px; width: 420px; }
+  [role=option] { padding: 2px; cursor: pointer; }
+</style>
+</head>
+<body>
+<a href="#">Antares Management Services Pte Ltd</a>
+<span>Schedule Template</span> <span>Schedule Preparation</span>
+<input id="react-select-2-input" placeholder="Toolbar search (wrong control)">
+<select id="contentViewOptions"><option>Month View</option><option>Week View</option></select>
+<span class="hNT-schdeuleDatepickerPrev">‹</span>
+<input id="schDatePicker" value="">
+<span class="hNT-schdeuleDatepickerNext">›</span>
+<table><thead><tr id="hdr"></tr></thead><tbody id="body"></tbody></table>
+<script>
+const PROJECT = "Pjt - Bokseng (gbtb)";
+const TEMPLATES = {
+  "GBTB-NORMAL-AM": ["10:00", "16:00"], "GBTB-NORMAL-PM": ["15:00", "21:00"], "GBTB-NORMAL-FT": ["10:00", "21:00"],
+  "GBTB-FLOATER-AM": ["10:00", "14:00"], "GBTB-FLOATER-PM": ["16:00", "20:00"], "Gbtb Special": ["10:00", "21:00"],
+  "GBTB-FLOATER-AM (old)": ["10:00", "14:00"],
+};
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const DAY = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+window.state = {
+  start: new Date(2026, 11, 7),
+  employees: [{id: "SYN_005", name: "Evan Fixture"}, {id: "SYN_001", name: "Alice Example"}, {id: "SYN_002", name: "Bala Sample"}],
+  checked: new Set(), shown: new Set(), cards: {}, assigns: 0, pickerOpen: false, search: "",
+};
+function iso(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+
+function pickerItems() {
+  const s = state;
+  return s.employees.filter(e => (e.name + " (" + e.id + ")").toLowerCase().includes(s.search.toLowerCase()))
+    .map(e => `<li><label><input type="checkbox" data-id="${e.id}" ${s.checked.has(e.id) ? "checked" : ""}> ${esc(e.name)} (${e.id})</label></li>`).join("");
+}
+
+function renderHeader() {
+  const s = state;
+  document.getElementById("schDatePicker").value = String(s.start.getDate()).padStart(2, "0") + " " + MON[s.start.getMonth()] + " " + s.start.getFullYear();
+  const label = s.checked.size ? s.checked.size + " selected" : "-- Select Employees --";
+  const items = pickerItems();
+  let html = `<th><div class="dropdown-container">${label}</div><div class="dropdown-content" ${s.pickerOpen ? "" : "hidden"}>` +
+    `<input placeholder="Search" value="${esc(s.search)}"><ul>${items}</ul></div><button class="searchGo_btn">Go</button></th>`;
+  for (let i = 0; i < 7; i++) { const d = addDays(s.start, i); html += `<th class="day">${DAY[d.getDay()]} ${d.getDate()}</th>`; }
+  document.getElementById("hdr").innerHTML = html;
+  const th = document.querySelector("#hdr th");
+  th.querySelector(".dropdown-container").onclick = () => { s.pickerOpen = true; renderHeader(); th.querySelector("input[placeholder=Search]").focus(); };
+  const search = th.querySelector("input[placeholder=Search]");
+  const bind = () => th.querySelectorAll("input[type=checkbox]").forEach(cb => cb.onchange = () => { cb.checked ? s.checked.add(cb.dataset.id) : s.checked.delete(cb.dataset.id); });
+  search.oninput = () => { s.search = search.value; th.querySelector("ul").innerHTML = pickerItems(); bind(); };
+  bind();
+  th.querySelector(".searchGo_btn").onclick = () => { s.shown = new Set(s.checked); renderBody(); };
+  document.querySelectorAll("#hdr th.day").forEach(h => h.onclick = () => { s.pickerOpen = false; s.search = ""; renderHeader(); });
+}
+
+function card(c) {
+  return `<div class="drag details"><h3 class="details-task">${esc(c.project)}</h3><h4 class="detail-shift">${esc(c.shift)}</h4>` +
+    `<div class="details-uren">${c.hours}</div><div class="opt-toolbar"><div class="opt-edit sch-edit"><button class="sch-edit"></button></div>` +
+    `<div class="opt-trash sch-delete"><button class="sch-delete"></button></div>` +
+    `<div class="opt-add sch-add"><button class="sch-add"><i class="sch-add"></i></button></div></div></div>`;
+}
+
+function renderBody() {
+  const s = state;
+  let html = "";
+  for (const e of s.employees.filter(e => s.shown.has(e.id))) {
+    html += `<tr><td><h4>${esc(e.name)}</h4><p>${e.id}</p></td>`;
+    for (let i = 0; i < 7; i++) {
+      const day = iso(addDays(s.start, i));
+      const cards = s.cards[e.id + "|" + day] || [];
+      html += `<td class="ui-droppable ${cards.length ? "" : "empty"}" data-id="${e.id}" data-day="${day}"><i class="fa fa-eye"></i>` +
+        cards.map(card).join("") + `<button class="sch-add"><i class="sch-add"></i></button></td>`;
+    }
+    html += "</tr>";
+  }
+  document.getElementById("body").innerHTML = html;
+  document.querySelectorAll("button.sch-add").forEach(b => b.onclick = () => {
+    const cell = b.closest("td"); openPopup(cell.dataset.id, cell.dataset.day);
+  });
+}
+
+function move(days) { setTimeout(() => { state.start = addDays(state.start, days); renderHeader(); renderBody(); }, 150); }
+document.querySelector(".hNT-schdeuleDatepickerPrev").onclick = () => move(-7);
+document.querySelector(".hNT-schdeuleDatepickerNext").onclick = () => move(7);
+
+function openPopup(id, day) {
+  closePopup();
+  const e = state.employees.find(x => x.id === id);
+  const d = new Date(day + "T00:00:00");
+  const heading = `${e.name} Schedule for ${DAY[d.getDay()]}, ${String(d.getDate()).padStart(2, "0")} ${MON[d.getMonth()]}`;
+  const p = document.createElement("div");
+  p.id = "popup"; p.setAttribute("role", "tooltip");
+  p.innerHTML = `<h3>${esc(heading)}</h3><div class="css-ctrl"><div class="css-1dimb5e-singleValue" style="display:none"></div>` +
+    `<input id="react-select-5-input" role="combobox" aria-controls="react-select-5-listbox"></div>` +
+    `<div id="react-select-5-listbox" role="listbox"></div>` +
+    `<label>In Time <input aria-label="In Time" disabled value=""></label><label>Out Time <input aria-label="Out Time" disabled value=""></label>` +
+    `<label>Break <input aria-label="Break" disabled value=""></label><label>Supervisor <input aria-label="Supervisor" disabled value="Lead One"></label>` +
+    `<label><input type="checkbox"> Send Notifications</label><button>Cancel</button><button>Assign</button>`;
+  document.body.appendChild(p);
+  const input = p.querySelector("input[role=combobox]");
+  const list = p.querySelector("[role=listbox]");
+  let chosen = null;
+  input.oninput = () => {
+    const q = input.value.toLowerCase();
+    list.innerHTML = Object.keys(TEMPLATES).filter(t => t.toLowerCase().includes(q))
+      .map((t, i) => `<div role="option" id="react-select-5-option-${i}">${esc(PROJECT + " - " + t)}</div>`).join("");
+    list.querySelectorAll("[role=option]").forEach(o => o.onclick = () => {
+      chosen = o.textContent.slice(PROJECT.length + 3);
+      const sv = p.querySelector(".css-1dimb5e-singleValue"); sv.textContent = o.textContent; sv.style.display = "block";
+      p.querySelector("[aria-label='In Time']").value = TEMPLATES[chosen][0];
+      p.querySelector("[aria-label='Out Time']").value = TEMPLATES[chosen][1];
+      p.querySelector("[aria-label='Break']").value = "60";
+      list.innerHTML = ""; input.value = "";
+    });
+  };
+  p.querySelectorAll("button").forEach(b => b.onclick = () => {
+    if (b.textContent === "Cancel") { closePopup(); return; }
+    if (!chosen) return;
+    state.assigns += 1;
+    const k = id + "|" + day;
+    (state.cards[k] = state.cards[k] || []).push({project: PROJECT, shift: chosen, hours: TEMPLATES[chosen].join(" - ")});
+    setTimeout(() => { closePopup(); renderBody(); }, 200);
+  });
+}
+function closePopup() { const p = document.getElementById("popup"); if (p) p.remove(); }
+
+renderHeader(); renderBody();
+</script>
+</body>
+</html>

@@ -51,3 +51,22 @@ HR/RDL/parsed_json/
 HR/RDL_Parsed/
 Lance/Sesami/Excel Sheets/
 Lance/HRIQ_Report_Tool/logs/*.log*
+
+# QuickHR roster importer: HR workbooks, employee/alias maps, checkpoints,
+# screenshots, logs and browser profiles never belong in Git. Synthetic samples do.
+QuickHR/**/*.xlsx
+QuickHR/**/*.xls
+QuickHR/**/*.csv
+QuickHR/**/*.json
+*Roster*.xlsx
+*roster*.xlsx
+quickhr_*.csv
+quickhr_*.json
+quickhr_*.xlsx
+quickhr_checkpoint*.json
+quickhr_journals/
+quickhr_locks/
+quickhr-chrome-*/
+QuickHR/**/*.png
+QuickHR/**/*.log
+!QuickHR/roster_importer/samples/*

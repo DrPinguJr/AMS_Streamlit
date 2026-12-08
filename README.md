@@ -1,11 +1,11 @@
 # AMS Workspace
 
-A Streamlit app for generating AMS contracts and, soon, everyday HR tools.
+A Streamlit app for generating AMS contracts and everyday HR tools.
 
 | Section | Tools |
 |---|---|
 | Contracts | One page for CFS (REB, GBTB), COS (GBTB), Letter of Appointment, Service Agreement, or any uploaded template — for one person or a whole list |
-| QuickHR | Coming soon |
+| QuickHR | Roster Importer: GBTB roster workbook → reviewed QuickHR schedule assignments (see `QuickHR/README.md`) |
 
 Every page is registered once in `workspace_pages.py`; both the sidebar and the
 home page are built from it. Older tools (BlueSG, TenderBoard, WhatsApp, etc.)
@@ -66,8 +66,10 @@ generation works even when no PDF converter is installed.
 ## Streamlit Community Cloud
 
 Cloud installs Python packages from `requirements.txt` and Linux packages from
-`packages.txt` (LibreOffice, for PDFs). Set `APP_PASSWORD` in the app's
-Advanced settings — see `.streamlit/secrets.toml.example`.
+`packages.txt` (LibreOffice for PDFs; Chromium and its driver for the QuickHR
+Roster Importer). Set `APP_PASSWORD` in the app's Advanced settings, plus the
+`QUICKHR_*` keys for the roster importer — see `.streamlit/secrets.toml.example`
+and `QuickHR/README.md`.
 
 If the deploy's apt step fails (this happened platform-wide on 2026-09-09:
 https://discuss.streamlit.io/t/apt-get-fails-on-community-cloud-bullseye-security-release-file-expired-all-apps-with-packages-txt/122420),
