@@ -591,7 +591,26 @@ class SeleniumQuickHRSite:
     def _open_add_once(self, staff_id: str, name: str, day: date, anchor: int | None) -> None:
         cell = self._cell(staff_id, name, day)
         self.d.execute_script("arguments[0].scrollIntoView({block: 'center', inline: 'center'});", cell)
-        if anchor is None:
+        button = None
+        if anchor is not None:
+            # Hover the existing shifts one at a time (starting with the anchor) and use that card's own "+".
+            cards = self._cards_in(cell)
+            order = [anchor, *[i for i in range(len(cards)) if i != anchor]] if anchor < len(cards) else []
+            for index in order:
+                target = self._cards_in(cell)[index]
+                ActionChains(self.d).move_to_element(target).perform()
+
+                def card_plus(target=target):
+                    ready = [b for b in target.find_elements(By.CSS_SELECTOR, S.css("card_add_button"))
+                             if b.is_displayed() and b.is_enabled()]
+                    return ready[0] if len(ready) == 1 else False
+                try:
+                    button = self._wait(card_plus, timeout=6, what="add button on existing shift")
+                    self.log(f"Adding next to existing shift {index + 1} of {len(cards)}")
+                    break
+                except ItemProblem:
+                    continue
+        if button is None:
             ActionChains(self.d).move_to_element(cell).perform()
 
             def plus():
@@ -599,24 +618,11 @@ class SeleniumQuickHRSite:
                          if not b.find_elements(By.XPATH, _CARD_ANCESTOR) and b.is_displayed() and b.is_enabled()]
                 return ready[0] if len(ready) == 1 else False
             try:
-                button = self._wait(plus, timeout=10, what="add button")
+                button = self._wait(plus, timeout=8, what="add button")
             except ItemProblem as exc:
-                raise AddUnavailable("add button not found on the empty cell") from exc
-        else:
-            cards = self._cards_in(cell)
-            if anchor >= len(cards):
-                raise ItemProblem("anchor card disappeared")
-            target = cards[anchor]
-            ActionChains(self.d).move_to_element(target).perform()
-
-            def plus():
-                ready = [b for b in target.find_elements(By.CSS_SELECTOR, S.css("card_add_button"))
-                         if b.is_displayed() and b.is_enabled()]
-                return ready[0] if len(ready) == 1 else False
-            try:
-                button = self._wait(plus, timeout=10, what="add button on existing card")
-            except ItemProblem as exc:
-                raise AddUnavailable("add control on the existing card did not appear") from exc
+                where = "on the occupied cell" if anchor is not None else "on the empty cell"
+                raise AddUnavailable(f"add button not found {where}") from exc
+        self._pause()
         button.click()
 
     def select_template(self, item: PlannedAssignment) -> None:

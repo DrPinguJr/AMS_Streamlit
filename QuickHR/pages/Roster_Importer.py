@@ -202,6 +202,8 @@ m1, m2, m3 = st.columns(3)
 m1.metric("Shifts to add", len(write_set))
 m2.metric("Skipped – do by hand", len(attention) + len(skipped_names))
 m3.metric("Need time changes after", len(manual))
+st.caption("If a day already has a shift (often a placeholder), the new shift is added next to it. "
+           "Nothing in QuickHR is edited or deleted; remove any duplicates by hand afterwards.")
 if manual:
     st.caption("17–18 Dec get the normal templates; change their times in QuickHR afterwards (listed in the report).")
 
@@ -245,7 +247,7 @@ def start(mode: str) -> None:
     progress, stop, otp = Progress(), threading.Event(), queue.Queue()
     request = RunRequest(mode=mode, items=list(write_set), company_id=company_id, email=config.email,
                          password=config.password, allow_live=config.allow_live, approval=approval,
-                         approval_digest_now=digest, cell_plan=cell_plan)
+                         approval_digest_now=digest, cell_plan=cell_plan, add_anyway=True)
     try:
         runner = Runner(site_factory, request, journal, progress, stop, otp)
     except RunRejected as exc:

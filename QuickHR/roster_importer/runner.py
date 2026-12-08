@@ -166,6 +166,7 @@ class RunRequest:
     approval: Approval | None = None
     approval_digest_now: str = ""  # digest of the inputs when Apply was pressed
     cell_plan: dict[tuple[str, date], list[PlannedAssignment]] = field(default_factory=dict)
+    add_anyway: bool = False  # add even when the cell already has shifts (they are never edited or deleted)
 
 
 def check_request(request: RunRequest) -> None:
@@ -321,7 +322,7 @@ class Runner:
     def _process(self, site: Site, item: PlannedAssignment) -> tuple[str, str]:
         siblings = [s for s in self.request.cell_plan.get((item.staff_id, item.day), []) if s.key != item.key]
         before = site.read_cards(item.staff_id, _site_name(item), item.day)
-        decision = classify_cell(item, before, siblings)
+        decision = classify_cell(item, before, siblings, add_anyway=self.request.add_anyway)
         if decision.action == "SKIP_EXISTING":
             return SKIPPED_EXISTING, decision.reason
         if decision.action == "CONFLICT":
@@ -382,7 +383,8 @@ class Runner:
         problem = verify_after_add(before, after, item)
         if problem:
             return UNKNOWN, problem
-        return ASSIGNED_VERIFIED, f"saved and verified in the {item.day:%d %b} cell"
+        extra = f"; {len(before)} existing shift(s) left as they were" if before else ""
+        return ASSIGNED_VERIFIED, f"saved and verified in the {item.day:%d %b} cell{extra}"
 
     @staticmethod
     def _display_name(site: Site, item: PlannedAssignment) -> str:

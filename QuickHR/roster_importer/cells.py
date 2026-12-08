@@ -74,10 +74,17 @@ def _overlaps(a: tuple[str, str], b: tuple[str, str]) -> bool:
     return a[0] < b[1] and b[0] < a[1]
 
 
-def classify_cell(item: PlannedAssignment, cards: list[Card], siblings: list[PlannedAssignment]) -> CellDecision:
-    """Decide what to do in one employee/date cell. ``siblings`` are the other approved items for that cell."""
+def classify_cell(item: PlannedAssignment, cards: list[Card], siblings: list[PlannedAssignment],
+                  add_anyway: bool = False) -> CellDecision:
+    """Decide what to do in one employee/date cell. ``siblings`` are the other approved items for that cell.
+
+    ``add_anyway``: existing shifts (often placeholders) never block; the new shift is added next to
+    them and nothing existing is edited or deleted. Duplicates are cleaned up by hand in QuickHR.
+    """
     if not cards:
         return CellDecision("ADD_EMPTY")
+    if add_anyway:
+        return CellDecision("ADD_ON_ANCHOR", f"added next to {len(cards)} existing shift(s)", anchor=0)
     for i, card in enumerate(cards):
         if not card.readable:
             return CellDecision("CONFLICT", f"card {i + 1} is a placeholder or unreadable "

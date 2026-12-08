@@ -471,6 +471,7 @@ def start_run(mode: str) -> None:
     request = RunRequest(
         mode=mode, items=list(write_set), company_id=company_id, email=config.email, password=config.password,
         allow_live=config.allow_live, approval=ss("approval"), approval_digest_now=digest_now, cell_plan=cell_plan,
+        add_anyway=bool(st.session_state.get(P + "add_anyway", True)),
     )
     try:
         runner = Runner(site_factory, request, journal, progress, stop, otp)
@@ -482,6 +483,8 @@ def start_run(mode: str) -> None:
     put("job", {"thread": thread, "progress": progress, "stop": stop, "otp": otp, "mode": mode, "finalised": False})
 
 
+st.checkbox("Add even when a day already has shifts (placeholders); never edit or delete them", value=True,
+            key=P + "add_anyway", help="Untick to skip days that already have a shift instead.")
 a1, a2 = st.columns(2)
 with a1:
     st.markdown("**Offline preview** — no browser, no credentials, zero writes.")

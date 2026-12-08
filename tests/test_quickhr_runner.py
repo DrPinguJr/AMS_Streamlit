@@ -348,3 +348,23 @@ def test_id_only_mapping_checks_the_popup_against_the_name_quickhr_shows() -> No
     site = UnknownName()
     progress, _ = run(site, plan.ready)
     assert statuses(progress, plan.ready) == ["FAILED"] and site.clicks == 0
+
+
+def test_add_anyway_adds_next_to_existing_and_placeholder_shifts(one_item) -> None:
+    item = one_item[0]
+    existing = [Card("", "", "-"), card_for(item, "12:00", "17:30"), card_for(item)]
+    site = FakeSite({(item.staff_id, item.day): list(existing)})
+    progress, journal = run(site, one_item, add_anyway=True)
+    assert statuses(progress, one_item) == ["ASSIGNED_VERIFIED"] and site.clicks == 1
+    assert site.cards[(item.staff_id, item.day)][:3] == existing  # nothing edited or removed
+    assert len(site.cards[(item.staff_id, item.day)]) == 4
+    # Pressing the button again in the same session does not add it a second time.
+    progress, _ = run(site, one_item, journal=journal, add_anyway=True)
+    assert site.clicks == 1
+
+
+def test_add_anyway_without_add_control_needs_manual_add(one_item) -> None:
+    item = one_item[0]
+    site = FakeSite({(item.staff_id, item.day): [Card("", "", "-")]}, anchor_add=False)
+    progress, _ = run(site, one_item, add_anyway=True)
+    assert statuses(progress, one_item) == ["NEEDS_MANUAL_ADD"] and site.clicks == 0
