@@ -40,8 +40,8 @@ SELECTORS: dict[str, tuple[str, str]] = {
     "empty_add_button": ("button.sch-add", "VERIFIED"),
     "popup": ("[role=tooltip]", "VERIFIED"),
     "popup_combobox": ('input[role=combobox], input[id^="react-select-"][id$="-input"]', "VERIFIED"),
-    "popup_option": ('[role=option], [id*="-option-"]', "UNVERIFIED"),
-    "popup_selected_value": ('[class*="singleValue"], [class*="single-value"]', "UNVERIFIED"),
+    "popup_option": ('[role=option], [id*="-option-"]', "VERIFIED (read-only test run, 8 Dec 2026)"),
+    "popup_selected_value": ('[class*="singleValue"], [class*="single-value"]', "VERIFIED (read-only test run, 8 Dec 2026)"),
     "popup_error": ('[role=alert], .alert-danger, .error, .invalid-feedback', "UNVERIFIED"),
 }
 

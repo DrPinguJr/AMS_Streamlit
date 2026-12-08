@@ -133,6 +133,14 @@ file lock, which is correct for one app replica only; do not run several replica
 
 ## Not verified live (read before the first real write)
 
+Update 8 Dec 2026: a read-only Test run on the real QuickHR got through login, company selection,
+week navigation, finding the employee row by staff ID, opening Add on an empty day, selecting
+GBTB-MASCOT-FT, and reading In/Out time (10:00–21:00) and Break (60), then closed the popup
+without saving. Days that already had a placeholder shift ("PJT - HELIO FITNESS", no shift name,
+"-" hours) were skipped at the time; the simple page now adds next to them instead.
+Still unverified: actually clicking Assign, adding on an occupied day via a card's "+", OTP, and
+QuickHR's error messages.
+
 No automated live test has been run. Python automation and the new templates have **not** been
 live-tested against QuickHR. The Selenium adapter was exercised end-to-end only against a local
 synthetic page (`tests/fixtures/quickhr_mock_*.html`). Locators marked `UNVERIFIED` in
