@@ -1,5 +1,23 @@
 # QuickHR Roster Importer
 
+## The easy way (on your Mac)
+
+1. Double-click **Start QuickHR** (on the Desktop, or `Start QuickHR.command` in this folder).
+   The first time, a Terminal window asks for your QuickHR email and password and whether writing
+   is allowed. They are saved only on this Mac in `.streamlit/secrets.toml`.
+2. The page opens at <http://localhost:8501/roster-importer>.
+3. Upload the roster → press **Load staff list from QuickHR** (first time only) → match any names it
+   couldn't find → tick **Yes, add these N shifts** → press **▶ Add N shifts to QuickHR**.
+4. Chrome opens on your screen and you watch it add each shift. Download the Excel report at the end.
+
+QuickHR runs always use a visible Chrome window, never headless, so they only run on your Mac.
+The website version on Streamlit Cloud can show the numbers but cannot run QuickHR.
+To change the saved login, double-click **Change QuickHR login.command**. Keep the Terminal window
+open while you work; closing it stops the app. The staff list and name matches are remembered in
+`.quickhr_local/` on this Mac (never uploaded to GitHub).
+
+The rest of this document describes the advanced page and deployment details.
+
 Streamlit page: **AMS Workspace → QuickHR → Roster Importer** (`QuickHR/pages/Roster_Importer.py`,
 URL path `/roster-importer`). The app entrypoint is `app.py`.
 
@@ -64,7 +82,7 @@ REQUIRE_LOGIN=0 .venv/bin/python -m streamlit run app.py
 # open http://localhost:8501/roster-importer
 ```
 
-Local runs open a visible Chrome window by default (toggle **Headless browser** off/on). The
+QuickHR runs always open a visible Chrome window (headless is refused for QuickHR). The
 browser uses a fresh temporary profile, so saved autofill is **not** used; credentials come from
 secrets. If QuickHR asks for a verification code, type it into Chrome or into the code box the page
 shows. Challenges are never bypassed.
@@ -137,9 +155,8 @@ Month View is intentionally disabled.
 | "QUICKHR_ALLOW_LIVE must be a TOML boolean" | Remove the quotes: `QUICKHR_ALLOW_LIVE = false` |
 | Credentials "missing" after editing Cloud secrets | Save, then reboot the app |
 | Chrome does not start locally | Update Google Chrome; Selenium Manager fetches the matching driver (needs internet once) |
-| Chromium fails on Community Cloud | `packages.txt` installs `chromium` and `chromium-driver` (that file must contain package names only, no comments). The app does not add `--no-sandbox`; if Chromium cannot start without weakening its sandbox, run locally instead |
-| Hosted login hits OTP / CAPTCHA / IP limits | Use the OTP box; if QuickHR blocks the hosted IP or shows a CAPTCHA, run the same app locally on your Mac |
-| Cloud deploy apt step fails | Temporarily remove the two Chromium lines (or all of `packages.txt`); offline preview still works |
+| QuickHR buttons greyed out on Streamlit Cloud | Expected: QuickHR runs only on your Mac in a visible Chrome window. Use Start QuickHR |
+| `packages.txt` | Package names only, one per line, no comments (Cloud passes every word to apt-get) |
 | "Approval is stale" | Inputs or selection changed after freezing; review and freeze again |
 | `UNKNOWN` result | Check that cell in QuickHR, then start a new run: the item is reconciled first |
 

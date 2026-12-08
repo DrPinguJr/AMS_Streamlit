@@ -70,3 +70,6 @@ quickhr-chrome-*/
 QuickHR/**/*.png
 QuickHR/**/*.log
 !QuickHR/roster_importer/samples/*
+
+# Local-only QuickHR staff list, aliases and login (this Mac only).
+.quickhr_local/

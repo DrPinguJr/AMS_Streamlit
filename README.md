@@ -66,8 +66,9 @@ generation works even when no PDF converter is installed.
 ## Streamlit Community Cloud
 
 Cloud installs Python packages from `requirements.txt` and Linux packages from
-`packages.txt` (LibreOffice for PDFs; Chromium and its driver for the QuickHR
-Roster Importer). Set `APP_PASSWORD` in the app's Advanced settings, plus the
+`packages.txt` (LibreOffice, for PDFs; package names only, no comments). The
+QuickHR Roster Importer writes to QuickHR only from your Mac (double-click
+`Start QuickHR.command`), never from Cloud. Set `APP_PASSWORD` in the app's Advanced settings, plus the
 `QUICKHR_*` keys for the roster importer — see `.streamlit/secrets.toml.example`
 and `QuickHR/README.md`.
 

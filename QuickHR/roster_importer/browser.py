@@ -77,6 +77,8 @@ class SeleniumQuickHRSite:
                  schedule_url: str = S.SCHEDULE_URL):
         if company_id == S.SANDBOX_COMPANY_ID:
             raise SafetyStop("The sandbox company must never be selected")
+        if headless and base_url == S.BASE_URL:
+            raise SafetyStop("QuickHR runs always use a visible Chrome window")
         self.company_id = company_id
         self.headless = headless
         self.wait_seconds = wait_seconds

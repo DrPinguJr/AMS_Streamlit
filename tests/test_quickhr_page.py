@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 from QuickHR.roster_importer.approval import workbook_digest
 from QuickHR.roster_importer.synthetic import build_roster, sample_cells
 
-PAGE = str(Path(__file__).resolve().parents[1] / "QuickHR/pages/Roster_Importer.py")
+PAGE = str(Path(__file__).resolve().parents[1] / "QuickHR/pages/Roster_Importer_Advanced.py")
 
 
 def loaded_page() -> AppTest:
