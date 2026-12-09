@@ -95,7 +95,10 @@ class SeleniumQuickHRSite:
         self._announced: set[str] = set()
         self._all_rows: tuple[str, int] = ("", 0)  # (week, row count) when every row was last loaded
         # QuickHR's Week View leaves people out in some weeks (e.g. 28 Dec 2026 - 3 Jan 2027 lists only staff
-        # still employed in January). Month View lists everyone, so switch to it when someone is missing.
+        # still employed in January). Month View lists everyone and loads the rows once per month instead of
+        # once per week, so shifts are done in Month View from the start. With month_view_first off, Week View
+        # is used and Month View only when someone is missing from a week (month_view_fallback).
+        self.month_view_first = True
         self.month_view_fallback = True
         self.in_month_view = False
         self.more_rows_wait = 8.0  # seconds to wait for QuickHR to add more rows after reaching the bottom
@@ -606,6 +609,8 @@ class SeleniumQuickHRSite:
             pass
 
     def _cell(self, staff_id: str, name: str, day: date) -> WebElement:
+        if self.month_view_first:
+            self.in_month_view = True
         if not self.in_month_view:
             mapping = self.show_week(day)
             # Load the whole list first: rows added while hovering a shift re-draw the table and hide its "+".

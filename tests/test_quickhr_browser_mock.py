@@ -92,6 +92,15 @@ def site_factory(server, request):
     return factory
 
 
+def week_view(factory):
+    """The same pages, but using Week View (Month View only as the fallback)."""
+    def make():
+        site = factory()
+        site.month_view_first = False
+        return site
+    return make
+
+
 def run(factory, items, mode=MODE_APPLY, journal=None):
     progress = Progress()
     request = make_request(items, mode=mode, allow_live=(mode == MODE_APPLY))
@@ -151,9 +160,9 @@ def test_employee_map_by_id_only_on_a_slow_page(site_factory) -> None:
 def test_a_whole_month_moves_week_by_week(site_factory) -> None:
     if site_factory.query != "":
         pytest.skip("one page variant is enough")
-    # 17, 24 and 31 Dec: three different weeks; the page starts on the week of 7 Dec.
+    # Week View only: 17, 24 and 31 Dec are three different weeks; the page starts on the week of 7 Dec.
     _, plan = plan_for({"C5": "Alice Example", "J5": "Alice Example", "Q5": "Alice Example"})
-    progress = run(site_factory, plan.ready)
+    progress = run(week_view(site_factory), plan.ready)
     assert [progress.results[i.key][0] for i in plan.ready] == ["ASSIGNED_VERIFIED"] * 3, progress.results
     cards = site_factory.sites[-1].final_state["cards"]
     assert {"SYN_001|2026-12-17", "SYN_001|2026-12-24", "SYN_001|2026-12-31"} <= set(cards)
@@ -169,26 +178,29 @@ def test_hidden_browser_sends_live_view_pictures(site_factory) -> None:
     assert progress.frame and progress.frame.startswith(b"\x89PNG")
 
 
-def test_rows_far_down_a_long_list_are_found_in_every_week(site_factory) -> None:
+@pytest.mark.parametrize("month_first", [True, False])
+def test_rows_far_down_a_long_list_are_found_in_every_week(site_factory, month_first) -> None:
     if site_factory.query != "?scroll":
         pytest.skip("covered by the page that loads rows as you scroll")
-    # Alice is row 62 of 63; the page shows 20 rows at first and starts over in each new week.
+    # Alice is row 62 of 63; the page shows 20 rows at first and starts over in each new week or month.
     _, plan = plan_for({"C5": "Alice Example", "J5": "Alice Example", "Q5": "Alice Example"})
-    progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
+    progress = run(site_factory if month_first else week_view(site_factory), plan.ready, mode=MODE_VALIDATE)
     assert [progress.results[i.key][0] for i in plan.ready] == ["READY"] * 3, (progress.results, progress.log[-10:])
-    assert sum("All 63 staff rows loaded" in line for line in progress.log) == 3  # once per week, not per shift
+    loads = sum("All 63 staff rows loaded" in line for line in progress.log)
+    assert loads == (1 if month_first else 3)  # once per month (or week), not per shift
 
 
 def test_people_left_out_of_a_week_are_found_in_month_view(site_factory) -> None:
     if site_factory.query != "?yearend":
         pytest.skip("covered by the page whose last week of the year lists only January staff")
-    # 17 Dec uses Week View; the week of 28 Dec does not list Alice, so 31 Dec is done in Month View.
+    # Week View first: 17 Dec is found there; the week of 28 Dec does not list Alice, so 31 Dec uses Month View.
     _, plan = plan_for({"C5": "Alice Example", "Q5": "Alice Example"})
-    progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
+    progress = run(week_view(site_factory), plan.ready, mode=MODE_VALIDATE)
     assert [progress.results[i.key][0] for i in plan.ready] == ["READY"] * 2, (progress.results, progress.log[-10:])
     assert site_factory.sites[-1].final_state["assigns"] == 0
+    assert any("Week View leaves some people out" in line for line in progress.log)
 
-    progress = run(site_factory, plan.ready)
+    progress = run(site_factory, plan.ready)  # default: Month View from the start
     assert [progress.results[i.key][0] for i in plan.ready] == ["ASSIGNED_VERIFIED"] * 2, (progress.results, progress.log[-10:])
     assert sum("Switching QuickHR to Month View" in line for line in progress.log) == 1
     cards = site_factory.sites[-1].final_state["cards"]
@@ -202,7 +214,7 @@ def test_month_view_can_be_turned_off(site_factory) -> None:
 
     def week_only():
         site = site_factory()
-        site.month_view_fallback = False
+        site.month_view_first = site.month_view_fallback = False
         return site
 
     progress = run(week_only, plan.ready, mode=MODE_VALIDATE)
