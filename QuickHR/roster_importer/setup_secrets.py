@@ -1,6 +1,6 @@
 """Ask for the QuickHR login in Terminal and save it to .streamlit/secrets.toml (git-ignored).
 
-Run by "Start QuickHR.command" the first time, and by "Change QuickHR login.command".
+Run by "Start QuickHR" (.command on Mac, .bat on Windows) the first time, and by "Change QuickHR login".
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ def toml_string(value: str) -> str:
 
 
 def main() -> int:
-    print("\nQuickHR login setup (saved only on this Mac, in .streamlit/secrets.toml)\n")
+    print("\nQuickHR login setup (saved only on this computer, in .streamlit/secrets.toml)\n")
     email = input("QuickHR email: ").strip()
     password = getpass.getpass("QuickHR password (typing is hidden): ")
     if not email or not password:
@@ -39,7 +39,10 @@ def main() -> int:
              'QUICKHR_COMPANY_ID = "sel_244537"', f"QUICKHR_ALLOW_LIVE = {allow}"]
     SECRETS.parent.mkdir(exist_ok=True)
     SECRETS.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.chmod(SECRETS, 0o600)
+    try:
+        os.chmod(SECRETS, 0o600)  # owner-only on macOS/Linux; Windows keeps the user's folder permissions
+    except OSError:
+        pass
     print(f"Saved. Writing to QuickHR is {'ON' if allow == 'true' else 'OFF'}.\n")
     return 0
 

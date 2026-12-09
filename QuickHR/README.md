@@ -12,6 +12,21 @@
 
 On a Mac, QuickHR runs always use a visible Chrome window.
 
+## On a Windows PC (other staff)
+
+1. Copy this whole folder onto the PC (for example from a shared drive or a zip), anywhere the user can write.
+   Google Chrome must be installed.
+2. Double-click **Start QuickHR.bat**. The first time it downloads Python and the packages into the folder
+   (a few minutes, no admin rights needed), then asks for **that person's own QuickHR login** in the black
+   window (saved only on that PC, in `.streamlit\secrets.toml`).
+3. The page opens at <http://localhost:8501/roster-importer> and Chrome opens on that PC, exactly as on the Mac.
+   Keep the black window open while working; closing it stops the app.
+
+To change the saved login, double-click **Change QuickHR login.bat**. If Windows shows "Windows protected your
+PC", choose **More info → Run anyway** (the file came from a download). Updates: replace the folder with a newer
+copy, keeping `.streamlit\secrets.toml` and `.quickhr_local\` (or, if Git is installed and the folder is a clone,
+the launcher updates itself). The Windows launcher has not been tried on a real Windows PC yet.
+
 ## On the website (Streamlit Community Cloud)
 
 The same page works on the website. Chrome runs hidden on Streamlit's server (Chromium from

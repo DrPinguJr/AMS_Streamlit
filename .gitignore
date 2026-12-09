@@ -73,3 +73,6 @@ QuickHR/**/*.log
 
 # Local-only QuickHR staff list, aliases and login (this Mac only).
 .quickhr_local/
+
+# Windows launcher environment (Start QuickHR.bat).
+.venv-windows/

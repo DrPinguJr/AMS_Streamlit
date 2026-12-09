@@ -14,7 +14,6 @@ Safety properties:
 
 from __future__ import annotations
 
-import fcntl
 import os
 import queue
 import tempfile
@@ -35,6 +34,12 @@ from .journal import (
     UNKNOWN, Journal,
 )
 from .planner import PlannedAssignment
+
+try:  # macOS / Linux
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 MODE_VALIDATE = "VALIDATE"
 MODE_APPLY = "APPLY"
@@ -87,21 +92,46 @@ def company_lock(company_id: str):
     if not lock.acquire(blocking=False):
         raise RunRejected("Another QuickHR run for this company is already active")
     LOCK_DIR.mkdir(parents=True, exist_ok=True)
-    handle = open(LOCK_DIR / f"{company_id}.lock", "w")
+    try:
+        handle = open(LOCK_DIR / f"{company_id}.lock", "a+")
+    except OSError as exc:
+        lock.release()
+        raise RunRejected("Another QuickHR run for this company is active in another process") from exc
     try:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _lock_file(handle)
         except OSError as exc:
             raise RunRejected("Another QuickHR run for this company is active in another process") from exc
+        handle.seek(0)
+        handle.truncate()
         handle.write(str(os.getpid()))
         handle.flush()
         yield
     finally:
         try:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            _unlock_file(handle)
+        except OSError:
+            pass
         finally:
             handle.close()
             lock.release()
+
+
+def _lock_file(handle) -> None:
+    """Non-blocking exclusive lock on an open file (flock on macOS/Linux, msvcrt on Windows)."""
+    if fcntl is not None:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+
+def _unlock_file(handle) -> None:
+    if fcntl is not None:
+        fcntl.flock(handle, fcntl.LOCK_UN)
+    else:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 # --- progress -------------------------------------------------------------------------------------
@@ -121,7 +151,10 @@ class Progress:
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def note(self, text: str) -> None:
-        print(f"[QuickHR {now_sgt()[11:19]}] {text}", flush=True)  # visible in the Terminal window
+        try:  # visible in the Terminal / Command Prompt window
+            print(f"[QuickHR {now_sgt()[11:19]}] {text}", flush=True)
+        except (UnicodeEncodeError, OSError):  # e.g. a Windows console that cannot show emoji
+            pass
         with self.lock:
             self.log.append(f"{now_sgt()}  {text}")
             del self.log[:-300]

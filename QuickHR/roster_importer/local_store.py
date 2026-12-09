@@ -1,4 +1,4 @@
-"""Remember the staff list and name fixes on this Mac only (git-ignored .quickhr_local/)."""
+"""Remember the staff list and name fixes on this computer only (git-ignored .quickhr_local/)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def load_staff() -> Directory | None:
     if not STAFF.exists():
         return None
     try:
-        directory = load_directory_csv(STAFF.read_bytes(), "staff list saved on this Mac")
+        directory = load_directory_csv(STAFF.read_bytes(), "staff list saved on this computer")
     except ValueError:
         return None
     return directory if directory.employees else None
