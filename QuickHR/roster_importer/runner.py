@@ -255,6 +255,8 @@ class Runner:
                 site.open_schedule()
                 site.verify_company()
                 self.progress.set(state="RUNNING", message="")
+                if hasattr(site, "limit_to"):
+                    site.limit_to({item.staff_id for item in ordered})  # the page then loads only these rows
                 self._stage = "going through the shifts"
                 self._run_items(site, ordered)
                 self._stage = "finishing after the last shift"

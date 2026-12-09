@@ -84,7 +84,7 @@ function renderHeader() {
   const bind = () => th.querySelectorAll("input[type=checkbox]").forEach(cb => cb.onchange = () => { cb.checked ? s.checked.add(cb.dataset.id) : s.checked.delete(cb.dataset.id); });
   search.oninput = () => { s.search = search.value; th.querySelector("ul").innerHTML = pickerItems(); bind(); };
   bind();
-  th.querySelector(".searchGo_btn").onclick = () => { s.shown = new Set(s.checked); renderBody(); };
+  th.querySelector(".searchGo_btn").onclick = () => { s.filterOn = s.checked.size > 0; s.shown = new Set(s.checked); renderBody(); };
   document.querySelectorAll("#hdr th.day").forEach(h => h.onclick = () => { s.pickerOpen = false; s.search = ""; renderHeader(); });
 }
 
@@ -199,11 +199,14 @@ if (location.search.includes("slow")) {
   // Like the real page: 20 rows at first, 20 more each time the window reaches the bottom; a new week starts over.
   const fillers = Array.from({length: 60}, (_, i) => ({id: "FIL_" + String(i).padStart(3, "0"), name: "Filler Person " + i}));
   state.employees = [...fillers, ...state.employees];
-  state.reset = () => { state.limit = 20; state.shown = new Set(state.employees.slice(0, 20).map(e => e.id)); };
+  state.reset = () => {  // a new week or month starts over at 20 rows, keeping the employee filter
+    state.limit = 20;
+    state.shown = state.filterOn ? new Set(state.checked) : new Set(state.employees.slice(0, 20).map(e => e.id));
+  };
   state.reset();
   let loading = false;
   window.addEventListener("scroll", () => {
-    if (loading || state.limit >= state.employees.length) return;
+    if (loading || state.filterOn || state.limit >= state.employees.length) return;
     if (window.innerHeight + window.scrollY < document.documentElement.scrollHeight - 50) return;
     loading = true;
     setTimeout(() => {

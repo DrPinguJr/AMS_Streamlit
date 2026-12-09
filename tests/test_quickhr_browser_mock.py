@@ -113,12 +113,7 @@ def test_validate_then_apply_floaters_and_normal_shift(site_factory) -> None:
     _, plan = plan_for({"E43": "Evan Fixture", "E44": "Evan Fixture", "F5": "Alice Example"})
     items = plan.ready  # Evan FAS + FPS on 19 Dec, Alice NAS on 20 Dec; picker starts on the 7 Dec week
 
-    if site_factory.query == "?filtered":
-        # A schedule that lists nobody: each shift fails clearly; the picker filter is never used to hunt for rows.
-        progress = run(site_factory, items, mode=MODE_VALIDATE)
-        assert {progress.results[i.key][0] for i in items} == {"FAILED"}, progress.results
-        assert all("is not on the QuickHR schedule" in progress.results[i.key][1] for i in items)
-        return
+    # "?filtered" lists nobody until the employee filter is set; the run sets it to this run's staff.
 
     progress = run(site_factory, items, mode=MODE_VALIDATE)
     assert progress.state == "DONE", progress.message
@@ -187,7 +182,7 @@ def test_rows_far_down_a_long_list_are_found_in_every_week(site_factory, month_f
     progress = run(site_factory if month_first else week_view(site_factory), plan.ready, mode=MODE_VALIDATE)
     assert [progress.results[i.key][0] for i in plan.ready] == ["READY"] * 3, (progress.results, progress.log[-10:])
     loads = sum("All 63 staff rows loaded" in line for line in progress.log)
-    assert loads == (1 if month_first else 3)  # once per month (or week), not per shift
+    assert loads == (0 if month_first else 3)  # Month View filters to Alice; Week View loads each week once
 
 
 def test_people_left_out_of_a_week_are_found_in_month_view(site_factory) -> None:
@@ -228,3 +223,14 @@ def test_a_week_drawn_over_month_view_is_switched_back(site_factory) -> None:
     progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
     assert [progress.results[i.key][0] for i in plan.ready] == ["READY"] * 2, (progress.results, progress.log[-10:])
     assert any("switching views again" in line for line in progress.log), progress.log[-15:]
+
+
+def test_the_page_shows_only_this_runs_staff(site_factory) -> None:
+    if site_factory.query != "?scroll":
+        pytest.skip("covered by the long list that loads rows as you scroll")
+    # 60 filler rows plus Alice: with the employee filter only Alice's row is loaded.
+    _, plan = plan_for({"C5": "Alice Example", "Q5": "Alice Example"})
+    progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
+    assert [progress.results[i.key][0] for i in plan.ready] == ["READY"] * 2, (progress.results, progress.log[-10:])
+    assert any("Showing only the 1 staff in this run" in line for line in progress.log)
+    assert not any("All 63 staff rows loaded" in line for line in progress.log)

@@ -39,6 +39,12 @@ from .text import clean, key
 _IGNORED = (StaleElementReferenceException, NoSuchElementException)
 
 
+def _browser_closed(exc: BaseException) -> bool:
+    text = str(exc).casefold()
+    return type(exc).__name__ in ("NoSuchWindowException", "InvalidSessionIdException") or any(
+        p in text for p in ("no such window", "invalid session id", "chrome not reachable"))
+
+
 class NotListed(ItemProblem):
     """The person has no row on the schedule currently shown."""
 _CARD_ANCESTOR = "ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' details ')]"
@@ -101,6 +107,10 @@ class SeleniumQuickHRSite:
         self.month_view_first = True
         self.month_view_fallback = True
         self.in_month_view = False
+        # Staff IDs in this run. The page's employee filter is set to just them, so QuickHR loads far fewer
+        # rows (a month of every staff row needs about 1.7 GB in Chrome, too much for the website's server).
+        self.only_staff: tuple[str, ...] = ()
+        self._filtered = 0  # how many staff the page's filter shows
         self.more_rows_wait = 8.0  # seconds to wait for QuickHR to add more rows after reaching the bottom
         self.rows_settle = 4.0  # rows must stop changing for this long before the list counts as loaded
         self.empty_timeout = 90.0  # give up waiting if the schedule shows no rows at all for this long
@@ -368,32 +378,65 @@ class SeleniumQuickHRSite:
         except ValueError:
             return False
 
+    def _wait_month_map(self, timeout: float, what: str = "month day headings") -> dict[date, int]:
+        """Wait for the month's day headings. QuickHR sometimes draws them only after the page is scrolled."""
+        deadline = time.monotonic() + timeout
+        nudged = time.monotonic()
+        while True:
+            try:
+                mapping = self._month_map()
+            except _IGNORED:
+                mapping = False
+            if mapping:
+                return mapping
+            if time.monotonic() > deadline:
+                raise ItemProblem(f"timed out waiting for {what}")
+            if time.monotonic() - nudged > 3:
+                self.d.execute_script(self._SCROLL_JS, "nudge")
+                self.d.execute_script(self._SCROLL_JS, "bottom")
+                self.d.execute_script(self._SCROLL_JS, "top")
+                nudged = time.monotonic()
+            time.sleep(0.25)
+            self._snap()
+
     def _view_select(self) -> Select:
         return Select(self._wait(lambda: self._one(self.d, S.css("view_select")), what="view selector"))
 
     def use_month_view(self) -> None:
-        """Switch the page to Month View (again after a reload, which puts QuickHR back on Week View)."""
-        view = self._view_select()
-        if clean(view.first_selected_option.text) == S.MONTH_VIEW:
-            if self._month_map():
+        """Switch the page to Month View (again after a reload, which puts QuickHR back on Week View).
+
+        QuickHR sometimes finishes a slow week load after the switch and draws a week while the selector
+        still says Month View. Choosing Month View again then does nothing, so go to Week View and back.
+        """
+        for attempt in range(3):
+            view = self._view_select()
+            if clean(view.first_selected_option.text) == S.MONTH_VIEW:
+                try:
+                    self._wait_month_map(timeout=15)
+                    self.in_month_view = True
+                    return
+                except ItemProblem:
+                    pass
+                self.log("QuickHR is showing a week although Month View is selected; switching views again")
+                view.select_by_visible_text(S.WEEK_VIEW)
+                self._wait(self._week_map, timeout=180, what="seven week headings")
+                self.wait_for_rows_loaded()
+                view = self._view_select()
+            self.log("Switching QuickHR to Month View")
+            view.select_by_visible_text(S.MONTH_VIEW)
+            try:
+                self._wait_month_map(timeout=90)
+            except ItemProblem:
+                continue
+            self.wait_for_rows_loaded()
+            if self._month_map():  # still Month View once the rows have loaded
                 self.in_month_view = True
                 return
-            # The selector says Month View but a week is drawn (a late week load). Choosing Month View again
-            # does nothing, so go to Week View and back.
-            self.log("QuickHR is showing a week although Month View is selected; switching views again")
-            view.select_by_visible_text(S.WEEK_VIEW)
-            self._wait(self._week_map, timeout=180, what="seven week headings")
-            self.wait_for_rows_loaded()
-            view = self._view_select()
-        self.log("Switching QuickHR to Month View")
-        view.select_by_visible_text(S.MONTH_VIEW)
-        self._wait(self._month_map, timeout=180, what="month day headings")
-        self.wait_for_rows_loaded()
-        self.in_month_view = True
+        raise ItemProblem("QuickHR would not stay in Month View")
 
     def show_month(self, day: date) -> dict[date, int]:
         for _ in range(24):
-            mapping = self._wait(self._month_map, what="month headings")
+            mapping = self._wait_month_map(timeout=self.wait_seconds, what="month headings")
             if day in mapping:
                 return mapping
             old = self._picker_value()
@@ -405,9 +448,85 @@ class SeleniumQuickHRSite:
                 self._wait(lambda: self._picker_value() != old, timeout=60, what="month change")
             except ItemProblem as exc:
                 raise SafetyStop("month navigation made no progress") from exc
-            self._wait(self._month_map, timeout=120, what="new month headings")
+            self._wait_month_map(timeout=120, what="new month headings")
             self.wait_for_rows_loaded()
         raise SafetyStop("month navigation limit reached")
+
+    # --- employee filter ---------------------------------------------------------------------------
+    def limit_to(self, staff_ids) -> None:
+        """Only the staff in this run need rows; the filter is set before the first shift (and after a reload)."""
+        self.only_staff = tuple(sorted(set(staff_ids)))
+
+    def _filter_label(self) -> str:
+        return clean(self.d.execute_script(
+            "var e = document.querySelector(arguments[0]); return e ? e.innerText : '';", S.css("employee_picker")) or "")
+
+    def _ensure_staff_filter(self) -> None:
+        """Tick this run's staff in the page's employee filter and press Go (a view filter; nothing is saved).
+
+        If the filter cannot be set, the run carries on with every staff row (slower, never wrong).
+        """
+        if not self.only_staff or self._filter_label() == f"{self._filtered} selected":
+            return
+        try:
+            self._apply_staff_filter()
+        except (ItemProblem, WebDriverException) as exc:
+            if _browser_closed(exc):
+                raise
+            self.log(f"Could not set the employee filter ({type(exc).__name__}); showing everyone instead")
+            self.only_staff = ()
+            try:
+                self._close_picker()
+            except (ItemProblem, WebDriverException):
+                pass
+
+    def _click_filter(self, element: WebElement) -> None:
+        """Click a control of the employee filter (a view filter; never a schedule change)."""
+        try:
+            element.click()
+        except (ElementClickInterceptedException, ElementNotInteractableException):
+            self.d.execute_script("arguments[0].click();", element)
+
+    def _apply_staff_filter(self) -> None:
+        self.d.execute_script(self._SCROLL_JS, "top")
+        self.log(f"Showing only the {len(self.only_staff)} staff in this run (employee filter)")
+        self._open_picker()
+        scope = self._picker_scope()
+        boxes = scope.find_elements(By.CSS_SELECTOR, "input[type=checkbox]")
+        labels = self.d.execute_script("""return arguments[0].map(function (b) {
+            var l = b.closest('label') || b.parentElement; return (l && l.innerText || '').trim(); });""", boxes)
+        wanted = {f"({i})".casefold() for i in self.only_staff}
+        ticked = 0
+        for box, label in zip(boxes, labels):
+            mine = any(clean(label).casefold().endswith(w) for w in wanted)
+            if mine != box.is_selected() and clean(label).casefold() != "select all":
+                self.d.execute_script("arguments[0].scrollIntoView({block: 'nearest'});", box)
+                self._click_filter(box if box.is_displayed() else box.find_element(By.XPATH, "ancestor::label[1]"))
+            ticked += mine
+        checked = self.d.execute_script("""return arguments[0].filter(function (b) { return b.checked; }).length;""",
+                                        [b for b, label in zip(boxes, labels) if clean(label).casefold() != "select all"])
+        if checked != ticked:
+            raise ItemProblem(f"the employee filter shows {checked} ticked instead of {ticked}")
+        if ticked == 0:
+            self._close_picker()
+            self.log("None of this run's staff are in the employee filter list; showing everyone instead")
+            self.only_staff = ()
+            return
+        missing = len(self.only_staff) - ticked
+        if missing:
+            self.log(f"{missing} staff ID(s) in this run are not in QuickHR's employee list")
+        self._filtered = ticked
+        self._close_picker()
+        for attempt in range(2):
+            self._click_filter(self._wait(lambda: self._one(self.d, S.css("search_go")), what="Go button"))
+            self._pause()
+            self._all_rows = ("", 0)
+            self.wait_for_rows_loaded()
+            if self.load_all_rows() <= ticked:
+                return
+            if attempt == 0:  # rows from a load that was still running came in unfiltered: apply it again
+                self.log("Some other staff rows came back in; pressing Go on the filter again")
+        self.log("The employee filter did not fully apply; carrying on with the rows shown")
 
     # --- employee row ------------------------------------------------------------------------------
     # Strategy: find the person's row straight away on the page (scrolling to load more rows);
@@ -588,12 +707,12 @@ class SeleniumQuickHRSite:
             first, ".//*[normalize-space(text())='-- Select Employees --']", By.XPATH)
         if toggle is None:
             raise ItemProblem("employee picker not found in the first column header")
-        toggle.click()
+        self._click_filter(toggle)
         self._pause()
 
     def _close_picker(self) -> None:
         header = self._wait(lambda: self._header_row(8, 32), what="calendar header")
-        self._visible(header, "th")[2].click()  # clicking a day heading dismisses the picker
+        self._click_filter(self._visible(header, "th")[2])  # clicking a day heading dismisses the picker
         self._pause()
 
     def _pause(self, seconds: float | None = None) -> None:
@@ -641,6 +760,7 @@ class SeleniumQuickHRSite:
                 self.log(f"{exc}. Week View leaves some people out, so the rest of the run uses Month View")
                 self.in_month_view = True
         self.use_month_view()
+        self._ensure_staff_filter()
         mapping = self.show_month(day)
         self.load_all_rows()
         cell = self._day_cell(self._row(staff_id, name), mapping, day)
