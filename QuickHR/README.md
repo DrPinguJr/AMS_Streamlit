@@ -182,7 +182,9 @@ Month View only when someone is missing.)
 | `packages.txt` | Package names only, one per line, no comments (Cloud passes every word to apt-get) |
 | "Approval is stale" | Inputs or selection changed after freezing; review and freeze again |
 | `UNKNOWN` result | Check that cell in QuickHR, then start a new run: the item is reconciled first |
-| "Switching QuickHR to Month View" | Normal at the start of every run: Month View lists everyone. It loads every row once (about 1½–2 min), then carries on |
+| "Switching QuickHR to Month View" | Normal at the start of every run, once the first week has loaded: Month View lists everyone. It loads every row once (about 1½–2 min), then carries on |
+| "showing a week although Month View is selected; switching views again" | QuickHR finished a slow week load on top of Month View; the importer switches to Week View and back. Nothing to do |
+| Summary box at the end of a run | Shown for Test runs and real runs: counts per result, how long it took, what was saved (nothing in a Test run) and what to look at next |
 | "is not on the QuickHR schedule for Dec 2026" | Not listed in Month View either. Check that person's employment/schedule setup in QuickHR, or add those shifts by hand |
 | Test run feels slow at the start | Normal: QuickHR shows about 20 staff rows at a time, so the month is scrolled to the bottom once (about 1½–2 min) before any shift is checked |
 | "… Chrome stays open 20 seconds so you can look" | Says why: some shifts failed (see ❌ in the results), the run was stopped, or an unexpected error (the log names the stage and code line; the full traceback is in the Terminal window). Partial results and the report are kept either way. The last log line before it is a "Summary: …" of every status |

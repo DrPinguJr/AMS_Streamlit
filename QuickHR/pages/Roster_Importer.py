@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 import uuid
 from datetime import date
 
@@ -293,7 +294,8 @@ def start(mode: str) -> None:
         return
     thread = threading.Thread(target=runner.run, daemon=True, name=f"quickhr-{mode.lower()}")
     thread.start()
-    put("job", {"thread": thread, "progress": progress, "stop": stop, "otp": otp, "mode": mode, "finalised": False})
+    put("job", {"thread": thread, "progress": progress, "stop": stop, "otp": otp, "mode": mode, "finalised": False,
+                "started": time.time()})
 
 
 def start_test_with_lookup() -> None:
@@ -330,7 +332,49 @@ def start_test_with_lookup() -> None:
     thread = threading.Thread(target=work, daemon=True, name="quickhr-test-lookup")
     thread.start()
     put("job", {"thread": thread, "progress": progress, "stop": stop, "otp": otp, "mode": MODE_VALIDATE,
-                "holder": holder, "finalised": False})
+                "holder": holder, "finalised": False, "started": time.time()})
+
+
+SUMMARY_HELP = {
+    "READY": "the add box opened with the right template, times and break, then closed without saving",
+    "ASSIGNED_VERIFIED": "saved and seen in QuickHR afterwards",
+    "SKIPPED_EXISTING": "the same shift was already in QuickHR, so nothing was added",
+    "FAILED": "see Details in the table below",
+    "CONFLICT": "another shift is in the way; check that cell in QuickHR",
+    "NEEDS_MANUAL_ADD": "the + button wasn't available; add these by hand",
+    "UNKNOWN": "Chrome couldn't confirm the save; check these in QuickHR",
+    "CANCELLED": "the run ended before reaching these",
+}
+
+
+def run_summary(job: dict, results: dict) -> None:
+    """One box at the end of every run (Test run or real run): what happened, how long it took, what's next."""
+    snap = job["progress"].snapshot()
+    test = job["mode"] == MODE_VALIDATE
+    counts: dict[str, int] = {}
+    for status, _ in results.values():
+        counts[status] = counts.get(status, 0) + 1
+    minutes = max(0, int(round((job.get("ended", time.time()) - job.get("started", time.time())) / 60)))
+    ended = {"DONE": "finished", "STOPPED": "stopped early", "ERROR": "stopped with a problem"}.get(snap["state"],
+                                                                                                    "ended")
+    lines = [f"**{'Test run' if test else 'Adding shifts'} {ended}** after about {minutes} min — "
+             f"{len(results)} shift(s) in this run."]
+    lines += [f"- {FRIENDLY.get(status, status)}: **{counts[status]}** — {SUMMARY_HELP.get(status, '')}"
+              for status in FRIENDLY if counts.get(status)]
+    lines.append("- **Nothing was saved to QuickHR** (Test run)." if test else
+                 f"- **Saved to QuickHR: {counts.get('ASSIGNED_VERIFIED', 0)}**.")
+    by_hand = len(attention) + len(skipped_names)
+    if by_hand:
+        lines.append(f"- Not in this run: **{by_hand}** shift(s) to do by hand (see “Do by hand” in the report).")
+    if snap["message"] and snap["state"] in ("ERROR", "STOPPED"):
+        lines.append(f"- Why it stopped: {snap['message']}")
+    problems = sum(counts.get(s, 0) for s in ("FAILED", "CONFLICT", "NEEDS_MANUAL_ADD", "UNKNOWN", "CANCELLED"))
+    if problems:
+        lines.append("\nNext: look at the rows that aren't ✅/☑️ in the table below, or download the report.")
+        st.warning("\n".join(lines))
+    else:
+        lines.append("\nEverything in this run worked." + (" You can do the real run for these days." if test else ""))
+        st.success("\n".join(lines))
 
 
 b1, b2 = st.columns([2, 1])
@@ -387,6 +431,7 @@ def panel() -> None:
             st.code("\n".join(snap["log"][-40:]) or "—", language=None)
     if not alive and not job["finalised"]:
         job["finalised"] = True
+        job["ended"] = time.time()
         found = job.get("holder", {}).get("directory")
         if found:
             put("directory", found)
@@ -406,7 +451,7 @@ if job and job["mode"] in (MODE_APPLY, MODE_VALIDATE) and not job_active():
             for k, (status, note) in results.items() if k in by_key]
     if rows:
         frame = pd.DataFrame(rows)
-        st.dataframe(frame["Result"].value_counts().rename("shifts").to_frame().T, width="stretch")
+        run_summary(job, results)
         st.dataframe(frame, hide_index=True, width="stretch")
         report = {"Results": frame,
                   "Change times after": pd.DataFrame([{"Date": a.day.isoformat(), "Name": a.matched_name, "ID": a.staff_id,

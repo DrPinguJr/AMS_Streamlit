@@ -55,7 +55,9 @@ function pickerItems() {
     .map(e => `<li><label><input type="checkbox" data-id="${e.id}" ${s.checked.has(e.id) ? "checked" : ""}> ${esc(e.name)} (${e.id})</label></li>`).join("");
 }
 
-function dayCount() { return state.view === "month" ? new Date(state.start.getFullYear(), state.start.getMonth() + 1, 0).getDate() : 7; }
+function dayCount() {
+  return state.view === "month" && !state.staleWeek ? new Date(state.start.getFullYear(), state.start.getMonth() + 1, 0).getDate() : 7;
+}
 // "?yearend": like QuickHR, the week that runs into January only lists staff still employed then; Month View lists all.
 function listed(e) {
   if (!location.search.includes("yearend") || state.view === "month") return true;
@@ -72,7 +74,7 @@ function renderHeader() {
     `<input placeholder="Search" value="${esc(s.search)}"><ul>${items}</ul></div><button class="searchGo_btn">Go</button></th>`;
   for (let i = 0; i < dayCount(); i++) {
     const d = addDays(s.start, i);
-    html += s.view === "month" ? `<th class="day"><h3>${String(d.getDate()).padStart(2, "0")}</h3> <span>${DAY[d.getDay()].toUpperCase()}</span></th>`
+    html += s.view === "month" && !s.staleWeek ? `<th class="day"><h3>${String(d.getDate()).padStart(2, "0")}</h3> <span>${DAY[d.getDay()].toUpperCase()}</span></th>`
       : `<th class="day">${DAY[d.getDay()]} ${d.getDate()}</th>`;
   }
   document.getElementById("hdr").innerHTML = html;
@@ -116,6 +118,7 @@ function move(step) {
   state.datesReady = false;
   setTimeout(() => {
     const s = state;
+    s.staleWeek = false;
     s.start = s.view === "month" ? new Date(s.start.getFullYear(), s.start.getMonth() + step, 1) : addDays(s.start, 7 * step);
     if (s.reset) s.reset();
     renderHeader(); renderBody();
@@ -127,6 +130,12 @@ document.getElementById("contentViewOptions").onchange = (ev) => {
   state.view = ev.target.value;
   state.start = new Date(state.start.getFullYear(), state.start.getMonth(), 1);  // both views start on the 1st, like QuickHR
   move(0);
+  // "?lateweek": like QuickHR, a slow week load finishes after the first switch to Month View and draws a week
+  // over it while the selector still says Month View.
+  if (location.search.includes("lateweek") && state.view === "month" && !state.lateDone) {
+    state.lateDone = true;
+    setTimeout(() => { state.staleWeek = true; renderHeader(); renderBody(); }, 400);
+  }
 };
 
 function openPopup(id, day) {

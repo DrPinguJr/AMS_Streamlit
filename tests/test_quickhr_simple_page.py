@@ -143,3 +143,6 @@ def test_test_run_without_ids_reads_staff_list_then_checks_shifts(monkeypatch) -
     assert len(app.session_state["rrs.directory"].employees) == len(SAMPLE_DIRECTORY)
     assert {m.label: m.value for m in app.metric}["Shifts to add"] == "27"
     assert any(d.label.startswith("Download the report") for d in app.get("download_button"))
+    summary = [b.value for b in app.success]
+    assert any(v.startswith("**Test run finished**") and "Nothing was saved to QuickHR" in v
+               and "✅ Checked (not saved): **27**" in v for v in summary), summary

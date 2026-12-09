@@ -53,7 +53,7 @@ def server():
     httpd.shutdown()
 
 
-@pytest.fixture(params=["rows shown", "?filtered", "?slow", "?scroll", "?yearend"])
+@pytest.fixture(params=["rows shown", "?filtered", "?slow", "?scroll", "?yearend", "?lateweek"])
 def site_factory(server, request):
     from QuickHR.roster_importer.browser import SeleniumQuickHRSite
 
@@ -219,3 +219,12 @@ def test_month_view_can_be_turned_off(site_factory) -> None:
 
     progress = run(week_only, plan.ready, mode=MODE_VALIDATE)
     assert "is not on the QuickHR schedule for the week of 28 Dec 2026" in progress.results[plan.ready[0].key][1]
+
+
+def test_a_week_drawn_over_month_view_is_switched_back(site_factory) -> None:
+    if site_factory.query != "?lateweek":
+        pytest.skip("covered by the page that draws a late week over Month View")
+    _, plan = plan_for({"C5": "Alice Example", "Q5": "Alice Example"})
+    progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
+    assert [progress.results[i.key][0] for i in plan.ready] == ["READY"] * 2, (progress.results, progress.log[-10:])
+    assert any("switching views again" in line for line in progress.log), progress.log[-15:]

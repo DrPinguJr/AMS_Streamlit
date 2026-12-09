@@ -283,6 +283,11 @@ class SeleniumQuickHRSite:
             view.select_by_visible_text(S.WEEK_VIEW)
         self._wait(self._week_map, timeout=180, what="seven week headings")
         self.wait_for_rows_loaded()
+        self.in_month_view = False
+        # Switch only after the first week has finished loading: switching earlier lets that slow week load
+        # finish afterwards and draw a week over Month View (seen on QuickHR, 9 Dec 2026).
+        if self.month_view_first:
+            self.use_month_view()
 
     def verify_company(self) -> None:
         if not self.d.current_url.startswith(self.schedule_url):
@@ -363,15 +368,28 @@ class SeleniumQuickHRSite:
         except ValueError:
             return False
 
+    def _view_select(self) -> Select:
+        return Select(self._wait(lambda: self._one(self.d, S.css("view_select")), what="view selector"))
+
     def use_month_view(self) -> None:
         """Switch the page to Month View (again after a reload, which puts QuickHR back on Week View)."""
-        view = Select(self._wait(lambda: self._one(self.d, S.css("view_select")), what="view selector"))
-        if clean(view.first_selected_option.text) == S.MONTH_VIEW and self._month_map():
-            return
+        view = self._view_select()
+        if clean(view.first_selected_option.text) == S.MONTH_VIEW:
+            if self._month_map():
+                self.in_month_view = True
+                return
+            # The selector says Month View but a week is drawn (a late week load). Choosing Month View again
+            # does nothing, so go to Week View and back.
+            self.log("QuickHR is showing a week although Month View is selected; switching views again")
+            view.select_by_visible_text(S.WEEK_VIEW)
+            self._wait(self._week_map, timeout=180, what="seven week headings")
+            self.wait_for_rows_loaded()
+            view = self._view_select()
         self.log("Switching QuickHR to Month View")
         view.select_by_visible_text(S.MONTH_VIEW)
         self._wait(self._month_map, timeout=180, what="month day headings")
         self.wait_for_rows_loaded()
+        self.in_month_view = True
 
     def show_month(self, day: date) -> dict[date, int]:
         for _ in range(24):
@@ -561,7 +579,7 @@ class SeleniumQuickHRSite:
     # The employee picker is only used to read names when the page shows no rows at all.
     def _picker_scope(self) -> WebElement:
         """The first header cell, re-resolved each time because the picker may re-render it."""
-        header = self._wait(self._header_row, what="calendar header")
+        header = self._wait(lambda: self._header_row(8, 32), what="calendar header")
         return self._visible(header, "th")[0]
 
     def _open_picker(self) -> None:
@@ -574,7 +592,7 @@ class SeleniumQuickHRSite:
         self._pause()
 
     def _close_picker(self) -> None:
-        header = self._wait(self._header_row, what="calendar header")
+        header = self._wait(lambda: self._header_row(8, 32), what="calendar header")
         self._visible(header, "th")[2].click()  # clicking a day heading dismisses the picker
         self._pause()
 
