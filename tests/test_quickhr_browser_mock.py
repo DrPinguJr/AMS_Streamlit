@@ -170,7 +170,7 @@ def test_hidden_browser_sends_live_view_pictures(site_factory) -> None:
     _, plan = plan_for({"F5": "Alice Example"})
     progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
     assert progress.state == "DONE", progress.message
-    assert progress.frame and progress.frame.startswith(b"\x89PNG")
+    assert progress.frame and progress.frame[:2] == b"\xff\xd8"  # a small JPEG
 
 
 @pytest.mark.parametrize("month_first", [True, False])

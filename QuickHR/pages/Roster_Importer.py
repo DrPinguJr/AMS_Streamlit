@@ -440,7 +440,8 @@ def panel() -> None:
         st.rerun(scope="app")
 
 
-st.fragment(run_every=1.0 if job_active() else None)(panel)()
+# The website's server is slow: refresh the progress panel less often there so the run gets the CPU.
+st.fragment(run_every=(3.0 if WEB else 1.0) if job_active() else None)(panel)()
 
 job = ss("job")
 if job and job["mode"] in (MODE_APPLY, MODE_VALIDATE) and not job_active():

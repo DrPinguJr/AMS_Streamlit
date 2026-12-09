@@ -7,6 +7,7 @@ call is ``click_assign`` and only the runner decides when to make it.
 
 from __future__ import annotations
 
+import base64
 import os
 import platform
 import re
@@ -120,7 +121,7 @@ class SeleniumQuickHRSite:
         self._profile: str | None = None
         # Live view for server runs: receives a PNG of the hidden browser every couple of seconds.
         self.on_frame: Callable[[bytes], None] | None = None
-        self.frame_interval = 1.5
+        self.frame_interval = 4.0  # the website's server has little CPU; pictures compete with the run itself
         self._last_frame = 0.0
 
     # --- lifecycle ---------------------------------------------------------------------------------
@@ -164,9 +165,17 @@ class SeleniumQuickHRSite:
             return
         self._last_frame = now
         try:
-            self.on_frame(self.driver.get_screenshot_as_png())
+            self.on_frame(self._small_picture())
         except Exception:  # noqa: BLE001 - a missed frame never matters
             pass
+
+    def _small_picture(self) -> bytes:
+        """A small JPEG of the page: much cheaper to make and send than a full-size PNG."""
+        try:
+            shot = self.driver.execute_cdp_cmd("Page.captureScreenshot", {"format": "jpeg", "quality": 40})
+            return base64.b64decode(shot["data"])
+        except Exception:  # noqa: BLE001 - older Chromium: fall back to the standard screenshot
+            return self.driver.get_screenshot_as_png()
 
     def quit(self) -> None:
         self._snap(force=True)
