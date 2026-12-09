@@ -52,7 +52,7 @@ class Alias:
 
 @dataclass(frozen=True)
 class Resolution:
-    status: str  # ALIAS, DIRECTORY, UNRESOLVED, AMBIGUOUS, INVALID_ALIAS, NOT_IN_QUICKHR
+    status: str  # ALIAS, DIRECTORY, UNRESOLVED, AMBIGUOUS, INVALID_ALIAS, NOT_IN_QUICKHR, NOT_MAPPED
     staff_id: str = ""
     matched_name: str = ""
     reason: str = ""
@@ -179,7 +179,10 @@ def validate_aliases(aliases: list[Alias], directory: Directory | None) -> tuple
 
 
 class Resolver:
-    def __init__(self, directory: Directory | None, aliases: list[Alias]):
+    def __init__(self, directory: Directory | None, aliases: list[Alias], map_only: bool = False):
+        """``map_only``: only names in the Employee Map are used; any other name is skipped (never guessed
+        from the staff list) and, being known not to be a mapped person, holds back nobody else's shifts."""
+        self.map_only = map_only
         self.directory = directory or Directory(source="none")
         self.aliases, self.alias_problems = validate_aliases(aliases, self.directory)
         self._by_name = self.directory.by_name()
@@ -198,6 +201,9 @@ class Resolver:
                 return Resolution("ALIAS", alias.staff_id, clean(raw_name),
                                   "employee map (QuickHR name read from the row with this ID)", name_checked=False)
             return Resolution("ALIAS", alias.staff_id, alias.quickhr_name, "operator-reviewed alias")
+        if self.map_only:
+            return Resolution("NOT_MAPPED", reason="not in the Employee Map, so not used (add them to the map, "
+                                                   "or add their shifts by hand)")
         hits = self._by_name.get(k, [])
         if len(hits) == 1:
             return Resolution("DIRECTORY", hits[0].staff_id, hits[0].name, "unique directory match")

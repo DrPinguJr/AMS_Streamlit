@@ -230,3 +230,19 @@ def test_names_marked_not_in_quickhr_do_not_hold_back_other_half_shifts() -> Non
     assert [a.matched_name for a in marked.ready] == ["Alice Example"]
     newbie = [r for r in marked.review if r.names == ("Newbie Person",)]
     assert newbie and newbie[0].category == "NOT_IN_QUICKHR" and "not in QuickHR" in newbie[0].reason
+
+
+def test_with_an_employee_map_only_mapped_names_are_used() -> None:
+    from QuickHR.roster_importer.identity import Alias, Resolver
+    from QuickHR.roster_importer.planner import build_plan
+    from QuickHR.roster_importer.rules import DEFAULT_DATE_RULES
+    from tests.quickhr_helpers import COMPANY, directory, plan_for
+
+    # Bala is in the QuickHR staff list but not in the map; "Newbie Person" is in neither.
+    parsed, _ = plan_for({"F5": "Alice Example", "F6": "Newbie Person", "F7": "Bala Sample"})
+    resolver = Resolver(directory(), [Alias("Alice Example", "SYN_001")], map_only=True)
+    plan = build_plan(parsed, resolver, DEFAULT_DATE_RULES, {}, COMPANY)
+    assert [a.matched_name for a in plan.ready] == ["Alice Example"]  # not held back by the unmapped names
+    skipped = {r.names[0]: r for r in plan.review if r.category == "NOT_MAPPED"}
+    assert set(skipped) == {"Newbie Person", "Bala Sample"}  # Bala is not matched by name either
+    assert all("not in the Employee Map" in r.reason for r in skipped.values())

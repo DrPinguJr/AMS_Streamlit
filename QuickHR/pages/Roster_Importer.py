@@ -139,19 +139,25 @@ workbook_map = read_workbook_map(wb_bytes)  # an "Employee Map" sheet in the ros
 saved_names = {a.source_name.casefold() for a in aliases}
 all_aliases = [*aliases, *(a for a in workbook_map if a.source_name.casefold() not in saved_names)]
 
-resolver = Resolver(directory, all_aliases)
+# Team rule: when the roster has an Employee Map, only mapped names are used; nobody is matched by name guessing.
+resolver = Resolver(directory, all_aliases, map_only=bool(workbook_map))
 plan = build_plan(parsed, resolver, DEFAULT_DATE_RULES, {}, company_id or "unset")
 unresolved_names = sorted({r.names[0] for r in plan.review if r.category in ("UNRESOLVED", "AMBIGUOUS", "INVALID_ALIAS")})
 
 step("② Staff IDs" + (" ✓" if not unresolved_names else ""))
 if workbook_map:
     st.caption(f"Using the **Employee Map** sheet in your roster for {len(workbook_map)} people "
-               "(found in QuickHR by their ID).")
+               "(found in QuickHR by their ID). Only names in the map are used.")
+not_mapped = sorted({r.names[0] for r in plan.review if r.category == "NOT_MAPPED"})
+if not_mapped:
+    st.warning(f"**Not in the Employee Map, so skipped ({len(not_mapped)}):** {', '.join(not_mapped)}. "
+               "Add them to the map to include their shifts, otherwise add those shifts by hand. "
+               "Everyone else's shifts go ahead as normal.")
 not_in_quickhr = sorted({r.names[0] for r in plan.review if r.category == "NOT_IN_QUICKHR"})
 if not_in_quickhr:
     st.caption(f"Marked **not in QuickHR** in the Employee Map: {', '.join(not_in_quickhr)}. Their shifts are listed "
                "to do by hand and don't hold back anyone else's.")
-if unresolved_names:
+if unresolved_names and not workbook_map:
     st.caption("Someone isn't in QuickHR yet? Put their name in the Employee Map with **NOT IN QUICKHR** as the ID. "
                "Otherwise every half-day shift on the dates they work is held back, in case the name is someone else.")
 c1, c2 = st.columns([1, 1]) if unresolved_names or not workbook_map else (st.expander("Staff list (optional)"), st.container())
