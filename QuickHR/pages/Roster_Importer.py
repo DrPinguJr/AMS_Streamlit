@@ -222,7 +222,9 @@ if pending:
     st.info(f"{len(pending)} more shift(s) are for people without a QuickHR ID yet. **Test run** first reads the "
             "staff list from QuickHR to match them by exact name, then checks every shift. Nothing is saved.")
 st.caption("If a day already has a shift (often a placeholder), the new shift is added next to it. "
-           "Nothing in QuickHR is edited or deleted; remove any duplicates by hand afterwards.")
+           "If the same shift is already there, it is skipped, so you can run the same file again "
+           "(e.g. after adding names to the Employee Map) and only what's missing is added. "
+           "Nothing in QuickHR is edited or deleted.")
 if manual:
     st.caption("17–18 Dec get the normal templates; change their times in QuickHR afterwards (listed in the report).")
 

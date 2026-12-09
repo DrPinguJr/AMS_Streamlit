@@ -80,11 +80,14 @@ def classify_cell(item: PlannedAssignment, cards: list[Card], siblings: list[Pla
     """Decide what to do in one employee/date cell. ``siblings`` are the other approved items for that cell.
 
     ``add_anyway``: existing shifts (often placeholders) never block; the new shift is added next to
-    them and nothing existing is edited or deleted. Duplicates are cleaned up by hand in QuickHR.
+    them and nothing existing is edited or deleted. The same shift already there (e.g. from an earlier
+    run of the same roster) is skipped, so running a file again only adds what is missing.
     """
     if not cards:
         return CellDecision("ADD_EMPTY")
     if add_anyway:
+        if any(c.is_exactly(item) for c in cards):
+            return CellDecision("SKIP_EXISTING", "this shift is already there (added earlier)")
         return CellDecision("ADD_ON_ANCHOR", f"added next to {len(cards)} existing shift(s)", anchor=0)
     for i, card in enumerate(cards):
         if not card.readable:
