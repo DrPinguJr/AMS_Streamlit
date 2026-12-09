@@ -18,7 +18,8 @@ from datetime import date
 
 from selenium import webdriver
 from selenium.common.exceptions import (
-    NoSuchElementException, StaleElementReferenceException, TimeoutException, WebDriverException,
+    ElementClickInterceptedException, ElementNotInteractableException, NoSuchElementException,
+    StaleElementReferenceException, TimeoutException, WebDriverException,
 )
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.action_chains import ActionChains
@@ -92,7 +93,7 @@ class SeleniumQuickHRSite:
         self.more_rows_wait = 8.0  # seconds to wait for QuickHR to add more rows after reaching the bottom
         self.rows_settle = 4.0  # rows must stop changing for this long before the list counts as loaded
         self.empty_timeout = 90.0  # give up waiting if the schedule shows no rows at all for this long
-        self.step_pause = 0.6  # seconds between steps, so React settles and you can follow along
+        self.step_pause = 0.35  # seconds between steps, so React settles and you can follow along
         self.linger_seconds = 0 if headless else 20  # keep a visible window open briefly after a failure
         self.driver: webdriver.Chrome | None = None
         self._profile: str | None = None
@@ -490,10 +491,7 @@ class SeleniumQuickHRSite:
     def _row(self, staff_id: str, name: str) -> WebElement:
         rows = self._rows_for(staff_id, name)
         if not rows:
-            self.wait_for_rows_loaded()
-            rows = self._rows_for(staff_id, name)
-        if not rows:
-            self.load_all_rows()
+            self.load_all_rows()  # instant when this week is already fully loaded
             rows = self._rows_for(staff_id, name)
         if len(rows) != 1:
             raise ItemProblem(f"{name or staff_id} ({staff_id}) is not on the QuickHR schedule for the week of "
@@ -651,16 +649,36 @@ class SeleniumQuickHRSite:
             ActionChains(self.d).move_to_element(cell).perform()
 
             def plus():
-                ready = [b for b in cell.find_elements(By.CSS_SELECTOR, S.css("empty_add_button"))
-                         if not b.find_elements(By.XPATH, _CARD_ANCESTOR) and b.is_displayed() and b.is_enabled()]
-                return ready[0] if len(ready) == 1 else False
+                own = [b for b in cell.find_elements(By.CSS_SELECTOR, S.css("empty_add_button"))
+                       if not b.find_elements(By.XPATH, _CARD_ANCESTOR)]
+                if len(own) != 1:
+                    return False
+                # QuickHR only shows this "+" while the mouse is over the button area itself.
+                try:
+                    ActionChains(self.d).move_to_element(own[0]).perform()
+                except WebDriverException:  # no size yet: hover the cell instead
+                    ActionChains(self.d).move_to_element(cell).perform()
+                return own[0] if own[0].is_displayed() and own[0].is_enabled() else False
             try:
                 button = self._wait(plus, timeout=8, what="add button")
             except ItemProblem as exc:
                 where = "on the occupied cell" if anchor is not None else "on the empty cell"
                 raise AddUnavailable(f"add button not found {where}") from exc
         self._pause()
-        button.click()
+        self._click_add(button)
+
+    def _click_add(self, button: WebElement) -> None:
+        """Click this exact "+" button. If QuickHR hides it again as the mouse arrives, send the click to the
+        button itself (never to whatever is on top of it); the popup is fully checked afterwards."""
+        try:
+            ActionChains(self.d).move_to_element(button).perform()  # keep the toolbar open
+        except WebDriverException:
+            pass
+        try:
+            button.click()
+        except (ElementClickInterceptedException, ElementNotInteractableException):
+            self.log("The + button moved as the mouse arrived; clicking it directly")
+            self.d.execute_script("arguments[0].click();", button)
 
     def select_template(self, item: PlannedAssignment) -> None:
         popup = self._popup()

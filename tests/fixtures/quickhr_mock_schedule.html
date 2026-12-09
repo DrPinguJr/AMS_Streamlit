@@ -8,8 +8,11 @@
 <style>
   body { font-family: sans-serif; }
   td, th { border: 1px solid #ccc; width: 150px; height: 70px; vertical-align: top; position: relative; }
-  .ui-droppable > button.sch-add { display: none; width: 20px; height: 20px; }
-  .ui-droppable.empty:hover > button.sch-add { display: inline-block; }
+  /* Like QuickHR: the empty-cell "+" takes up space but only shows while the mouse is over its own area. */
+  .ui-droppable .opt-tools-addOnly { display: none; width: 80px; height: 26px; }
+  .ui-droppable.empty .opt-tools-addOnly { display: block; }
+  .opt-tools-addOnly > button.sch-add { visibility: hidden; width: 60px; height: 20px; }
+  .opt-tools-addOnly:hover > button.sch-add { visibility: visible; }
   .details { border: 1px solid #8a8; margin: 2px; padding: 2px; position: relative; }
   .opt-toolbar { display: none; }
   .details:hover .opt-toolbar { display: block; }
@@ -87,7 +90,7 @@ function renderBody() {
       const day = iso(addDays(s.start, i));
       const cards = s.cards[e.id + "|" + day] || [];
       html += `<td class="ui-droppable ${cards.length ? "" : "empty"}" data-id="${e.id}" data-day="${day}"><i class="fa fa-eye"></i>` +
-        cards.map(card).join("") + `<button class="sch-add"><i class="sch-add"></i></button></td>`;
+        cards.map(card).join("") + `<div class="opt-tools-addOnly"><button class="sch-add"><i class="sch-add"></i></button></div></td>`;
     }
     html += "</tr>";
   }
