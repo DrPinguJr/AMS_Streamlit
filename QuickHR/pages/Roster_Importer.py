@@ -147,6 +147,13 @@ step("② Staff IDs" + (" ✓" if not unresolved_names else ""))
 if workbook_map:
     st.caption(f"Using the **Employee Map** sheet in your roster for {len(workbook_map)} people "
                "(found in QuickHR by their ID).")
+not_in_quickhr = sorted({r.names[0] for r in plan.review if r.category == "NOT_IN_QUICKHR"})
+if not_in_quickhr:
+    st.caption(f"Marked **not in QuickHR** in the Employee Map: {', '.join(not_in_quickhr)}. Their shifts are listed "
+               "to do by hand and don't hold back anyone else's.")
+if unresolved_names:
+    st.caption("Someone isn't in QuickHR yet? Put their name in the Employee Map with **NOT IN QUICKHR** as the ID. "
+               "Otherwise every half-day shift on the dates they work is held back, in case the name is someone else.")
 c1, c2 = st.columns([1, 1]) if unresolved_names or not workbook_map else (st.expander("Staff list (optional)"), st.container())
 with c1:
     can_browse = RUN_HERE and config.has_credentials and bool(company_id) and not job_active()

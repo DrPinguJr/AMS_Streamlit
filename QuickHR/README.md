@@ -198,6 +198,7 @@ Month View only when someone is missing.)
 | "Approval is stale" | Inputs or selection changed after freezing; review and freeze again |
 | `UNKNOWN` result | Check that cell in QuickHR, then start a new run: the item is reconciled first |
 | "Switching QuickHR to Month View" | Normal at the start of every run, once the first week has loaded: Month View lists everyone. It loads every row once (about 1½–2 min), then carries on |
+| Many half-day shifts skipped with "UNRESOLVED_SAME_DATE" | A name on that date matches nobody in QuickHR, so every half shift that day is held back (the name might be one of those people). Fix the name in the Employee Map, or, if the person is not in QuickHR yet, give them the ID **NOT IN QUICKHR** (also accepted: NONE, NEW, N/A, -). Their own shifts are then listed to do by hand and nobody else is held back |
 | "Showing only the N staff in this run (employee filter)" | Normal: the page's employee filter is set to the people in this run, so QuickHR loads far fewer rows. A whole month of all ~180 staff needs about 1.7 GB in Chrome, which crashed the website version. If the filter can't be set, the run carries on with every row |
 | "showing a week although Month View is selected; switching views again" | QuickHR finished a slow week load on top of Month View; the importer switches to Week View and back. Nothing to do |
 | Summary box at the end of a run | Shown for Test runs and real runs: counts per result, how long it took, what was saved (nothing in a Test run) and what to look at next |

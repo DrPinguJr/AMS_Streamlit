@@ -52,7 +52,7 @@ class Alias:
 
 @dataclass(frozen=True)
 class Resolution:
-    status: str  # ALIAS, DIRECTORY, UNRESOLVED, AMBIGUOUS, INVALID_ALIAS
+    status: str  # ALIAS, DIRECTORY, UNRESOLVED, AMBIGUOUS, INVALID_ALIAS, NOT_IN_QUICKHR
     staff_id: str = ""
     matched_name: str = ""
     reason: str = ""
@@ -136,6 +136,15 @@ def aliases_to_csv(aliases: list[Alias]) -> bytes:
     return buffer.getvalue().encode("utf-8")
 
 
+# Employee Map IDs that mean "this person is not in QuickHR (yet)": their shifts are listed to do by hand and,
+# unlike an unmatched name, they do not hold back other people's half shifts on the same date.
+NOT_IN_QUICKHR_IDS = ("not in quickhr", "none", "new", "no id", "n/a", "na", "-")
+
+
+def not_in_quickhr(staff_id: str) -> bool:
+    return key(staff_id) in NOT_IN_QUICKHR_IDS
+
+
 def validate_aliases(aliases: list[Alias], directory: Directory | None) -> tuple[dict[str, Alias], dict[str, str]]:
     """Return (usable aliases by name key, problems by name key)."""
     usable: dict[str, Alias] = {}
@@ -151,6 +160,9 @@ def validate_aliases(aliases: list[Alias], directory: Directory | None) -> tuple
         if k in problems:
             continue
         name = alias.quickhr_name
+        if not_in_quickhr(alias.staff_id):
+            usable[k] = Alias(alias.source_name, alias.staff_id, "")
+            continue
         if ids:
             employee = ids.get(alias.staff_id)
             if employee is None:
@@ -179,6 +191,9 @@ class Resolver:
             return Resolution("INVALID_ALIAS", reason=self.alias_problems[k])
         if k in self.aliases:
             alias = self.aliases[k]
+            if not_in_quickhr(alias.staff_id):
+                return Resolution("NOT_IN_QUICKHR", reason="marked as not in QuickHR in the Employee Map; add by hand "
+                                                           "once they have a staff ID")
             if not alias.quickhr_name:
                 return Resolution("ALIAS", alias.staff_id, clean(raw_name),
                                   "employee map (QuickHR name read from the row with this ID)", name_checked=False)

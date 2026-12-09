@@ -121,7 +121,8 @@ def build_plan(
             )
             continue
         if not resolution.resolved:
-            unresolved_dates.add(slot.day)
+            if resolution.status != "NOT_IN_QUICKHR":  # known not to be anyone in QuickHR, so cannot be this person
+                unresolved_dates.add(slot.day)
             plan.review.append(
                 ReviewItem(resolution.status, slot.day, (slot.raw_name,), "", "", (slot.station,), (slot.cell,),
                            resolution.reason, resolution.suggestions)

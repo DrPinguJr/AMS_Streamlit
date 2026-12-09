@@ -213,3 +213,20 @@ def test_exports_escape_formula_injection() -> None:
     assert b"'=1+1" in to_csv(frame)
     sheet = openpyxl.load_workbook(io.BytesIO(to_xlsx({"Report": frame})))["Report"]
     assert sheet["A2"].value == "'=1+1" and sheet["A2"].data_type == "s"
+
+
+def test_names_marked_not_in_quickhr_do_not_hold_back_other_half_shifts() -> None:
+    from QuickHR.roster_importer.identity import Alias
+    from tests.quickhr_helpers import plan_for
+
+    # Alice works a half shift on 20 Dec; "Newbie Person" (not in QuickHR) works the same date.
+    _, plan = plan_for({"F5": "Alice Example", "F6": "Newbie Person"})
+    assert any("UNRESOLVED_SAME_DATE" in r.reason for r in plan.review)  # unknown name: Alice is held back
+    assert not plan.ready
+
+    _, marked = plan_for({"F5": "Alice Example", "F6": "Newbie Person"},
+                         aliases=[Alias("Newbie Person", "NOT IN QUICKHR")])
+    assert not any("UNRESOLVED_SAME_DATE" in r.reason for r in marked.review)
+    assert [a.matched_name for a in marked.ready] == ["Alice Example"]
+    newbie = [r for r in marked.review if r.names == ("Newbie Person",)]
+    assert newbie and newbie[0].category == "NOT_IN_QUICKHR" and "not in QuickHR" in newbie[0].reason
