@@ -20,6 +20,7 @@ import queue
 import tempfile
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -223,6 +224,7 @@ class Runner:
         self.otp_queue = otp_queue
         self.assign_timeout = assign_timeout
         self._clicked: set[str] = set()  # keys whose Assign was clicked in this run
+        self._stage = "starting"  # what the run was doing, for error messages
 
     # The OTP code is typed by the authorised operator; it is never stored.
     def _otp_provider(self, timeout: float) -> str | None:
@@ -241,22 +243,31 @@ class Runner:
         site: Site | None = None
         try:
             with company_lock(req.company_id):
+                self._stage = "starting Chrome"
                 site = self.site_factory()
                 _attach(site, self.progress)
                 site.start()
                 self.progress.note("Browser started")
+                self._stage = "logging in"
                 site.login(req.email, req.password, self._otp_provider)
                 self.progress.note("Logged in")
+                self._stage = "opening the Schedule page"
                 site.open_schedule()
                 site.verify_company()
                 self.progress.set(state="RUNNING", message="")
+                self._stage = "going through the shifts"
                 self._run_items(site, ordered)
+                self._stage = "finishing after the last shift"
         except RunRejected as exc:
             self.progress.set(state="ERROR", message=str(exc))
         except SafetyStop as exc:
-            self.progress.set(state="STOPPED", message=f"Stopped safely: {exc}")
+            self.progress.set(state="STOPPED", message=f"Stopped safely while {self._stage}: {exc}")
         except Exception as exc:  # noqa: BLE001 - report the stage without leaking secrets
-            self.progress.set(state="ERROR", message=f"{type(exc).__name__}: {_safe(str(exc))}")
+            self.progress.set(state="ERROR", message=f"Unexpected error while {self._stage}: "
+                                                     f"{type(exc).__name__}: {_safe(str(exc))}")
+            self.progress.note(f"Unexpected error while {self._stage}: {type(exc).__name__}: {_safe(str(exc))} "
+                               f"({_where(exc)}; full details in the Terminal window)")
+            _print_traceback(exc)
         finally:
             for item in ordered:
                 if item.key not in self.progress.results:
@@ -264,10 +275,9 @@ class Runner:
                     self.progress.result(item.key, CANCELLED, note)
                     if not (self.journal.get(item.key) and self.journal.get(item.key).status in DONE):
                         self.journal.record(item.key, CANCELLED, note)
+            self.progress.note(_summary(self.progress.results))
             if site is not None:
-                failed = self.progress.state in ("ERROR", "STOPPED") or any(
-                    status in (FAILED, UNKNOWN) for status, _ in self.progress.results.values())
-                _linger(site, self.progress, failed)
+                _linger(site, self.progress, _linger_reason(self.progress))
                 try:
                     site.quit()
                 except Exception:  # noqa: BLE001
@@ -304,12 +314,13 @@ class Runner:
                 self._finish(item, status, str(exc))
                 raise
             except Exception as exc:  # noqa: BLE001
+                _print_traceback(exc)
                 if item.key in self._clicked:
                     self._finish(item, UNKNOWN, f"error after Assign: {type(exc).__name__}; reread before any retry")
                     raise SafetyStop("uncertain write; reconcile before continuing") from exc
                 if _browser_gone(exc):
                     raise SafetyStop("the Chrome window was closed, so the run stopped") from exc
-                status, note = FAILED, f"{type(exc).__name__}: {_safe(str(exc))}"
+                status, note = FAILED, f"unexpected {type(exc).__name__}: {_safe(str(exc))} ({_where(exc)})"
                 self._close_quietly(site)
             self._finish(item, status, note)
             if status == UNKNOWN:
@@ -469,9 +480,50 @@ def _attach(site, progress: Progress) -> None:
         site.on_frame = lambda png: progress.set(frame=png)
 
 
-def _linger(site, progress: Progress, failed: bool) -> None:
+def _linger(site, progress: Progress, reason: str) -> None:
     """After a problem, leave the visible Chrome window open briefly so the operator can see where it stopped."""
     seconds = getattr(site, "linger_seconds", 0)
-    if failed and seconds:
-        progress.note(f"Something went wrong - Chrome stays open {seconds} seconds so you can see where it stopped")
+    if reason and seconds:
+        progress.note(f"{reason} - Chrome stays open {seconds} seconds so you can look")
         time.sleep(seconds)
+
+
+def _linger_reason(progress: Progress) -> str:
+    """Why the run needs a look: an error that ended it, or individual shifts that failed. '' if all is well."""
+    if progress.state == "ERROR":
+        return "The run stopped because of an unexpected error (see above)"
+    if progress.state == "STOPPED":
+        return "The run stopped before the end (see above)"
+    bad = sum(status in (FAILED, UNKNOWN) for status, _ in progress.results.values())
+    if bad:
+        return (f"The run finished, but {bad} shift(s) could not be done - see the results table "
+                "(filter on ❌ / ❓) or the report")
+    return ""
+
+
+_SUMMARY = ((READY, "checked (not saved)"), (ASSIGNED_VERIFIED, "added"), (SKIPPED_EXISTING, "already there"),
+            (FAILED, "failed"), (CONFLICT, "something else already there"), (NEEDS_MANUAL_ADD, "add by hand"),
+            (UNKNOWN, "check in QuickHR"), (CANCELLED, "not done"))
+
+
+def _summary(results: dict[str, tuple[str, str]]) -> str:
+    counts = {}
+    for status, _ in results.values():
+        counts[status] = counts.get(status, 0) + 1
+    parts = [f"{counts.pop(status)} {label}" for status, label in _SUMMARY if status in counts]
+    parts += [f"{n} {status}" for status, n in counts.items()]
+    return f"Summary: {len(results)} shift(s) - " + (", ".join(parts) or "none")
+
+
+def _where(exc: BaseException) -> str:
+    """The innermost line of our own code that raised, e.g. 'browser.py:612 in _cell' (no values, no page text)."""
+    frames = [f for f in traceback.extract_tb(exc.__traceback__) if "roster_importer" in f.filename]
+    if not frames:
+        return "outside the importer"
+    last = frames[-1]
+    return f"{os.path.basename(last.filename)}:{last.lineno} in {last.name}"
+
+
+def _print_traceback(exc: BaseException) -> None:
+    """Full traceback to the Terminal window only (never the page, report or screenshots)."""
+    print("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)), flush=True)

@@ -393,3 +393,50 @@ def test_closing_chrome_stops_the_run_instead_of_failing_every_shift(floaters) -
     progress, _ = run(site, floaters)
     assert progress.state == "STOPPED" and "Chrome window was closed" in progress.message
     assert statuses(progress, floaters) == ["CANCELLED"] * len(floaters) and site.clicks == 0
+
+
+def test_an_unexpected_error_names_the_stage_and_keeps_partial_results(floaters, capsys) -> None:
+    class BrokenSite(FakeSite):
+        calls = 0
+
+        def read_cards(self, staff_id, name, day):
+            BrokenSite.calls += 1
+            if BrokenSite.calls > 1:
+                raise RuntimeError("boom")
+            return super().read_cards(staff_id, name, day)
+
+    site = BrokenSite()
+    progress, _ = run(site, floaters, mode=MODE_VALIDATE, allow_live=False)
+    results = statuses(progress, floaters)
+    assert results[0] == "READY"  # the shift checked before the error is kept
+    assert all(r == "FAILED" for r in results[1:])
+    assert "unexpected RuntimeError: boom" in progress.results[floaters[1].key][1]
+    assert any(line.endswith(f"Summary: {len(floaters)} shift(s) - 1 checked (not saved), {len(floaters) - 1} failed")
+               for line in progress.log), progress.log[-3:]
+    assert "Traceback (most recent call last)" in capsys.readouterr().out  # full details in the Terminal only
+    assert site.clicks == 0
+
+
+def test_an_error_before_the_shifts_says_where_it_happened(one_item) -> None:
+    class NoSchedule(FakeSite):
+        def open_schedule(self):
+            raise RuntimeError("page did not load")
+
+    progress, _ = run(NoSchedule(), one_item)
+    assert progress.state == "ERROR"
+    assert progress.message.startswith("Unexpected error while opening the Schedule page: RuntimeError")
+    assert statuses(progress, one_item) == ["CANCELLED"]
+    assert any("Summary: 1 shift(s) - 1 not done" in line for line in progress.log)
+
+
+def test_linger_message_says_why() -> None:
+    from QuickHR.roster_importer.runner import Progress, _linger_reason
+
+    progress = Progress()
+    progress.set(state="RUNNING")
+    progress.result("a", "READY")
+    assert _linger_reason(progress) == ""
+    progress.result("b", "FAILED", "not on the schedule")
+    assert "finished, but 1 shift(s) could not be done" in _linger_reason(progress)
+    progress.set(state="ERROR")
+    assert "unexpected error" in _linger_reason(progress)
