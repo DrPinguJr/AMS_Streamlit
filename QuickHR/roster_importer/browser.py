@@ -1,4 +1,4 @@
-"""Selenium adapter for the QuickHR Schedule page (Week View only).
+"""Selenium adapter for the QuickHR Schedule page (Week View, with Month View as a fallback).
 
 Locators live in ``selectors``. Every read is bounded; stale elements are
 re-resolved; nothing falls back to arbitrary global buttons. The only writing
@@ -29,7 +29,7 @@ from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 from . import selectors as S
-from .cells import Card, PopupState, map_week
+from .cells import Card, PopupState, map_month, map_week
 from .identity import Directory, Employee, parse_picker_label
 from .planner import PlannedAssignment
 from .runner import AddUnavailable, ItemProblem, SafetyStop
@@ -37,6 +37,10 @@ from .templates import option_matches
 from .text import clean, key
 
 _IGNORED = (StaleElementReferenceException, NoSuchElementException)
+
+
+class NotListed(ItemProblem):
+    """The person has no row on the schedule currently shown."""
 _CARD_ANCESTOR = "ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' details ')]"
 
 
@@ -90,6 +94,10 @@ class SeleniumQuickHRSite:
         self._names: dict[str, str] = {}  # staff ID -> name QuickHR shows on that row
         self._announced: set[str] = set()
         self._all_rows: tuple[str, int] = ("", 0)  # (week, row count) when every row was last loaded
+        # QuickHR's Week View leaves people out in some weeks (e.g. 28 Dec 2026 - 3 Jan 2027 lists only staff
+        # still employed in January). Month View lists everyone, so switch to it when someone is missing.
+        self.month_view_fallback = True
+        self.in_month_view = False
         self.more_rows_wait = 8.0  # seconds to wait for QuickHR to add more rows after reaching the bottom
         self.rows_settle = 4.0  # rows must stop changing for this long before the list counts as loaded
         self.empty_timeout = 90.0  # give up waiting if the schedule shows no rows at all for this long
@@ -294,6 +302,7 @@ class SeleniumQuickHRSite:
 
     # --- week navigation ---------------------------------------------------------------------------
     _HEADER_JS = """
+        var low = arguments[0], high = arguments[1];
         var rows = Array.prototype.filter.call(document.querySelectorAll('tr'), function (r) {
           if (!r.getClientRects().length || getComputedStyle(r).visibility === 'hidden') return false;
           var n = 0;
@@ -301,12 +310,12 @@ class SeleniumQuickHRSite:
             var c = r.children[i];
             if (c.tagName === 'TH' && c.getClientRects().length) n++;
           }
-          return n === 8;
+          return n >= low && n <= high;
         });
         return rows.length === 1 ? rows[0] : null;"""
 
-    def _header_row(self) -> WebElement | None:
-        return self.d.execute_script(self._HEADER_JS)
+    def _header_row(self, low: int = 8, high: int = 8) -> WebElement | None:
+        return self.d.execute_script(self._HEADER_JS, low, high)
 
     def _week_map(self) -> dict[date, int] | bool:
         row = self._header_row()
@@ -336,6 +345,48 @@ class SeleniumQuickHRSite:
             self._wait(self._week_map, timeout=120, what="new week headings")
             self.wait_for_rows_loaded()  # the new week loads slowly; let it finish before touching cells
         raise SafetyStop("week navigation limit reached")
+
+    # --- month view (fallback) ---------------------------------------------------------------------
+    def _month_map(self) -> dict[date, int] | bool:
+        row = self._header_row(29, 32)  # name column + one column per day
+        if row is None:
+            return False
+        headings = self.d.execute_script("""
+            return Array.prototype.filter.call(arguments[0].children, function (c) {
+              return c.tagName === 'TH' && c.getClientRects().length;
+            }).map(function (c) { return (c.innerText || c.textContent || '').replace(/\\s+/g, ' '); });""", row)
+        try:
+            return map_month(self._picker_value(), [clean(h) for h in headings[1:]])
+        except ValueError:
+            return False
+
+    def use_month_view(self) -> None:
+        """Switch the page to Month View (again after a reload, which puts QuickHR back on Week View)."""
+        view = Select(self._wait(lambda: self._one(self.d, S.css("view_select")), what="view selector"))
+        if clean(view.first_selected_option.text) == S.MONTH_VIEW and self._month_map():
+            return
+        self.log("Switching QuickHR to Month View")
+        view.select_by_visible_text(S.MONTH_VIEW)
+        self._wait(self._month_map, timeout=180, what="month day headings")
+        self.wait_for_rows_loaded()
+
+    def show_month(self, day: date) -> dict[date, int]:
+        for _ in range(24):
+            mapping = self._wait(self._month_map, what="month headings")
+            if day in mapping:
+                return mapping
+            old = self._picker_value()
+            forward = day > max(mapping)
+            control = S.css("week_next") if forward else S.css("week_prev")
+            self.log(f"{day:%d %b %Y} is not in {old}; pressing {'next' if forward else 'previous'} month")
+            self._wait(lambda: self._one(self.d, control), what="month arrow").click()
+            try:
+                self._wait(lambda: self._picker_value() != old, timeout=60, what="month change")
+            except ItemProblem as exc:
+                raise SafetyStop("month navigation made no progress") from exc
+            self._wait(self._month_map, timeout=120, what="new month headings")
+            self.wait_for_rows_loaded()
+        raise SafetyStop("month navigation limit reached")
 
     # --- employee row ------------------------------------------------------------------------------
     # Strategy: find the person's row straight away on the page (scrolling to load more rows);
@@ -466,7 +517,8 @@ class SeleniumQuickHRSite:
         week, count = self._picker_value(), self._row_count()
         if week and self._all_rows[0] == week and count >= self._all_rows[1]:
             return count
-        self.log(f"Loading every staff row for the week of {week} (scrolling down until no more appear)...")
+        self.log(f"Loading every staff row for {'' if self.in_month_view else 'the week of '}{week} "
+                 "(scrolling down until no more appear)...")
         quiet = 0
         while quiet < 3:  # QuickHR sometimes pauses for several seconds between batches
             self.d.execute_script(self._SCROLL_JS, "nudge")  # move up a little first so the page sees a scroll
@@ -494,8 +546,9 @@ class SeleniumQuickHRSite:
             self.load_all_rows()  # instant when this week is already fully loaded
             rows = self._rows_for(staff_id, name)
         if len(rows) != 1:
-            raise ItemProblem(f"{name or staff_id} ({staff_id}) is not on the QuickHR schedule for the week of "
-                              f"{self._picker_value()} (checked all {self._row_count()} rows)")
+            shown = self._picker_value() if self.in_month_view else f"the week of {self._picker_value()}"
+            raise NotListed(f"{name or staff_id} ({staff_id}) is not on the QuickHR schedule for {shown} "
+                            f"(checked all {self._row_count()} rows)")
         if staff_id not in self._announced:
             self._announced.add(staff_id)
             self.log(f"Found {self.known_name(staff_id) or name} ({staff_id}) on the schedule")
@@ -553,12 +606,29 @@ class SeleniumQuickHRSite:
             pass
 
     def _cell(self, staff_id: str, name: str, day: date) -> WebElement:
-        mapping = self.show_week(day)
-        # Load the whole list first: rows added while hovering a shift re-draw the table and hide its "+".
+        if not self.in_month_view:
+            mapping = self.show_week(day)
+            # Load the whole list first: rows added while hovering a shift re-draw the table and hide its "+".
+            self.load_all_rows()
+            try:
+                return self._day_cell(self._row(staff_id, name), mapping, day)
+            except NotListed as exc:
+                if not self.month_view_fallback:
+                    raise
+                self.log(f"{exc}. Week View leaves some people out, so the rest of the run uses Month View")
+                self.in_month_view = True
+        self.use_month_view()
+        mapping = self.show_month(day)
         self.load_all_rows()
-        cells = self._visible(self._row(staff_id, name), "./td|./th", By.XPATH)
-        if len(cells) != 8:
-            raise SafetyStop(f"unexpected row layout ({len(cells)} cells)")
+        cell = self._day_cell(self._row(staff_id, name), mapping, day)
+        # A month is wider than the window: bring the day into view so the mouse can reach it.
+        self.d.execute_script("arguments[0].scrollIntoView({block: 'center', inline: 'center'});", cell)
+        return cell
+
+    def _day_cell(self, row: WebElement, mapping: dict[date, int], day: date) -> WebElement:
+        cells = self._visible(row, "./td|./th", By.XPATH)
+        if len(cells) != len(mapping) + 1:
+            raise SafetyStop(f"unexpected row layout ({len(cells)} cells for {len(mapping)} days)")
         return cells[1 + mapping[day]]
 
     # --- cards -------------------------------------------------------------------------------------

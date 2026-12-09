@@ -26,7 +26,7 @@
 <a href="#">Antares Management Services Pte Ltd</a>
 <span>Schedule Template</span> <span>Schedule Preparation</span>
 <input id="react-select-2-input" placeholder="Toolbar search (wrong control)">
-<select id="contentViewOptions"><option>Month View</option><option>Week View</option></select>
+<select id="contentViewOptions"><option value="week">Week View</option><option value="month">Month View</option></select>
 <span class="hNT-schdeuleDatepickerPrev">‹</span>
 <input id="schDatePicker" value="">
 <span class="hNT-schdeuleDatepickerNext">›</span>
@@ -41,7 +41,7 @@ const TEMPLATES = {
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DAY = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 window.state = {
-  start: new Date(2026, 11, 7),
+  start: new Date(2026, 11, 7), view: "week",
   employees: [{id: "SYN_005", name: "Evan Fixture"}, {id: "SYN_001", name: "Alice Example"}, {id: "SYN_002", name: "Bala Sample"}],
   checked: new Set(), shown: new Set(), cards: {}, assigns: 0, pickerOpen: false, search: "",
 };
@@ -55,14 +55,26 @@ function pickerItems() {
     .map(e => `<li><label><input type="checkbox" data-id="${e.id}" ${s.checked.has(e.id) ? "checked" : ""}> ${esc(e.name)} (${e.id})</label></li>`).join("");
 }
 
+function dayCount() { return state.view === "month" ? new Date(state.start.getFullYear(), state.start.getMonth() + 1, 0).getDate() : 7; }
+// "?yearend": like QuickHR, the week that runs into January only lists staff still employed then; Month View lists all.
+function listed(e) {
+  if (!location.search.includes("yearend") || state.view === "month") return true;
+  return addDays(state.start, 6).getFullYear() === state.start.getFullYear() ? !e.january : !!e.january;
+}
+
 function renderHeader() {
   const s = state;
-  document.getElementById("schDatePicker").value = String(s.start.getDate()).padStart(2, "0") + " " + MON[s.start.getMonth()] + " " + s.start.getFullYear();
+  document.getElementById("schDatePicker").value = s.view === "month" ? MON[s.start.getMonth()] + " " + s.start.getFullYear()
+    : String(s.start.getDate()).padStart(2, "0") + " " + MON[s.start.getMonth()] + " " + s.start.getFullYear();
   const label = s.checked.size ? s.checked.size + " selected" : "-- Select Employees --";
   const items = pickerItems();
   let html = `<th><div class="dropdown-container">${label}</div><div class="dropdown-content" ${s.pickerOpen ? "" : "hidden"}>` +
     `<input placeholder="Search" value="${esc(s.search)}"><ul>${items}</ul></div><button class="searchGo_btn">Go</button></th>`;
-  for (let i = 0; i < 7; i++) { const d = addDays(s.start, i); html += `<th class="day">${DAY[d.getDay()]} ${d.getDate()}</th>`; }
+  for (let i = 0; i < dayCount(); i++) {
+    const d = addDays(s.start, i);
+    html += s.view === "month" ? `<th class="day"><h3>${String(d.getDate()).padStart(2, "0")}</h3> <span>${DAY[d.getDay()].toUpperCase()}</span></th>`
+      : `<th class="day">${DAY[d.getDay()]} ${d.getDate()}</th>`;
+  }
   document.getElementById("hdr").innerHTML = html;
   const th = document.querySelector("#hdr th");
   th.querySelector(".dropdown-container").onclick = () => { s.pickerOpen = true; renderHeader(); th.querySelector("input[placeholder=Search]").focus(); };
@@ -84,9 +96,9 @@ function card(c) {
 function renderBody() {
   const s = state;
   let html = "";
-  for (const e of s.employees.filter(e => s.shown.has(e.id))) {
+  for (const e of s.employees.filter(e => s.shown.has(e.id) && listed(e))) {
     html += `<tr><td><h4>${esc(e.name)}</h4><p>${e.id}</p></td>`;
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < dayCount(); i++) {
       const day = iso(addDays(s.start, i));
       const cards = s.cards[e.id + "|" + day] || [];
       html += `<td class="ui-droppable ${cards.length ? "" : "empty"}" data-id="${e.id}" data-day="${day}"><i class="fa fa-eye"></i>` +
@@ -100,9 +112,22 @@ function renderBody() {
   });
 }
 
-function move(days) { state.datesReady = false; setTimeout(() => { state.start = addDays(state.start, days); if (state.reset) state.reset(); renderHeader(); renderBody(); }, 150); }
-document.querySelector(".hNT-schdeuleDatepickerPrev").onclick = () => move(-7);
-document.querySelector(".hNT-schdeuleDatepickerNext").onclick = () => move(7);
+function move(step) {
+  state.datesReady = false;
+  setTimeout(() => {
+    const s = state;
+    s.start = s.view === "month" ? new Date(s.start.getFullYear(), s.start.getMonth() + step, 1) : addDays(s.start, 7 * step);
+    if (s.reset) s.reset();
+    renderHeader(); renderBody();
+  }, 150);
+}
+document.querySelector(".hNT-schdeuleDatepickerPrev").onclick = () => move(-1);
+document.querySelector(".hNT-schdeuleDatepickerNext").onclick = () => move(1);
+document.getElementById("contentViewOptions").onchange = (ev) => {
+  state.view = ev.target.value;
+  state.start = new Date(state.start.getFullYear(), state.start.getMonth(), 1);  // both views start on the 1st, like QuickHR
+  move(0);
+};
 
 function openPopup(id, day) {
   closePopup();
@@ -179,6 +204,9 @@ if (location.search.includes("slow")) {
       loading = false;
     }, 300);
   });
+} else if (location.search.includes("yearend")) {
+  state.employees.push({id: "SYN_900", name: "January Starter", january: true});
+  state.shown = new Set(state.employees.map(e => e.id));
 } else if (!location.search.includes("filtered")) {
   state.shown = new Set(state.employees.map(e => e.id));
 }

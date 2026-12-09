@@ -54,6 +54,7 @@ ASSIGN_TEXT = "Assign"
 CLOSE_TEXTS = ("Cancel", "Close")
 SCHEDULE_TEMPLATE_TEXT = "Schedule Template"
 WEEK_VIEW = "Week View"
+MONTH_VIEW = "Month View"  # verified 9 Dec 2026: same rows and cells as Week View, one column per day
 
 
 def css(name: str) -> str:

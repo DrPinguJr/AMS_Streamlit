@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from QuickHR.roster_importer.approval import approval_valid, freeze, inputs_digest
-from QuickHR.roster_importer.cells import Card, classify_cell, map_week, parse_hours, verify_after_add
+from QuickHR.roster_importer.cells import Card, classify_cell, map_month, map_week, parse_hours, verify_after_add
 from QuickHR.roster_importer.config import load_config
 from QuickHR.roster_importer.export import escape_cell, to_csv, to_xlsx
 from QuickHR.roster_importer.identity import (
@@ -160,6 +160,16 @@ def test_december_to_january_week_mapping() -> None:
     headings = ["Mon 28", "Tue 29", "Wed 30", "Thu 31", "Fri 01", "Sat 02", "Sun 03"]
     mapping = map_week("28 Dec 2026", headings)
     assert mapping[date(2027, 1, 3)] == 6 and mapping[date(2026, 12, 28)] == 0
+
+
+def test_month_view_mapping() -> None:
+    headings = [f"{d:02d} {day}" for d, day in zip(range(1, 32), ["TUE", "WED", "THU", "FRI", "SAT", "SUN", "MON"] * 5)]
+    mapping = map_month("Dec 2026", headings)
+    assert mapping[date(2026, 12, 1)] == 0 and mapping[date(2026, 12, 31)] == 30 and len(mapping) == 31
+    with pytest.raises(ValueError):
+        map_month("Dec 2026", headings[:30])  # a day missing
+    with pytest.raises(ValueError):
+        map_month("Nov 2026", headings[:30])  # 1 Nov 2026 is a Sunday, not a Tuesday
 
 
 def test_week_mapping_safe_stop_on_mismatch() -> None:

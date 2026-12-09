@@ -165,7 +165,10 @@ classes, popup error area) and these behaviours need a read-only validation firs
 - employee picker behaviour with long/virtualised lists and discovery completeness;
 - the popup heading format `Name Schedule for Wed, 09 Dec`.
 
-Month View is intentionally disabled.
+Month View (checked read-only on 9 Dec 2026) is used only as a fallback: QuickHR's Week View leaves people out
+in some weeks (the week of 28 Dec 2026 – 3 Jan 2027 lists only staff still employed in January). When someone is
+missing from a week, the run switches to Month View, where everyone is listed, and stays there. A Test run on
+28, 30 and 31 Dec found and checked those people in Month View.
 
 ## Troubleshooting
 
@@ -178,7 +181,8 @@ Month View is intentionally disabled.
 | `packages.txt` | Package names only, one per line, no comments (Cloud passes every word to apt-get) |
 | "Approval is stale" | Inputs or selection changed after freezing; review and freeze again |
 | `UNKNOWN` result | Check that cell in QuickHR, then start a new run: the item is reconciled first |
-| "is not on the QuickHR schedule for the week of …" | QuickHR does not list that person in that week (e.g. the week of 28 Dec 2026 lists only 3 staff). Fix their employment/schedule setup in QuickHR, or add those shifts by hand |
+| "Switching QuickHR to Month View" | Normal: someone was missing from Week View (e.g. the week of 28 Dec 2026). Month View loads every row once (about 1–2 min), then carries on |
+| "is not on the QuickHR schedule for Dec 2026" | Not listed in Month View either. Check that person's employment/schedule setup in QuickHR, or add those shifts by hand |
 | Test run feels slow at the start of each week | Normal: QuickHR shows about 20 staff rows at a time, so each new week is scrolled to the bottom once (about 30–60 s) before any shift is checked |
 | Closing the Chrome window | Stops the run; every shift not yet done is marked "Not done (stopped)" |
 

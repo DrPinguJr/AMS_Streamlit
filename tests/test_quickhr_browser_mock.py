@@ -53,7 +53,7 @@ def server():
     httpd.shutdown()
 
 
-@pytest.fixture(params=["rows shown", "?filtered", "?slow", "?scroll"])
+@pytest.fixture(params=["rows shown", "?filtered", "?slow", "?scroll", "?yearend"])
 def site_factory(server, request):
     from QuickHR.roster_importer.browser import SeleniumQuickHRSite
 
@@ -177,3 +177,33 @@ def test_rows_far_down_a_long_list_are_found_in_every_week(site_factory) -> None
     progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
     assert [progress.results[i.key][0] for i in plan.ready] == ["READY"] * 3, (progress.results, progress.log[-10:])
     assert sum("All 63 staff rows loaded" in line for line in progress.log) == 3  # once per week, not per shift
+
+
+def test_people_left_out_of_a_week_are_found_in_month_view(site_factory) -> None:
+    if site_factory.query != "?yearend":
+        pytest.skip("covered by the page whose last week of the year lists only January staff")
+    # 17 Dec uses Week View; the week of 28 Dec does not list Alice, so 31 Dec is done in Month View.
+    _, plan = plan_for({"C5": "Alice Example", "Q5": "Alice Example"})
+    progress = run(site_factory, plan.ready, mode=MODE_VALIDATE)
+    assert [progress.results[i.key][0] for i in plan.ready] == ["READY"] * 2, (progress.results, progress.log[-10:])
+    assert site_factory.sites[-1].final_state["assigns"] == 0
+
+    progress = run(site_factory, plan.ready)
+    assert [progress.results[i.key][0] for i in plan.ready] == ["ASSIGNED_VERIFIED"] * 2, (progress.results, progress.log[-10:])
+    assert sum("Switching QuickHR to Month View" in line for line in progress.log) == 1
+    cards = site_factory.sites[-1].final_state["cards"]
+    assert {"SYN_001|2026-12-17", "SYN_001|2026-12-31"} <= set(cards)
+
+
+def test_month_view_can_be_turned_off(site_factory) -> None:
+    if site_factory.query != "?yearend":
+        pytest.skip("covered by the page whose last week of the year lists only January staff")
+    _, plan = plan_for({"Q5": "Alice Example"})
+
+    def week_only():
+        site = site_factory()
+        site.month_view_fallback = False
+        return site
+
+    progress = run(week_only, plan.ready, mode=MODE_VALIDATE)
+    assert "is not on the QuickHR schedule for the week of 28 Dec 2026" in progress.results[plan.ready[0].key][1]

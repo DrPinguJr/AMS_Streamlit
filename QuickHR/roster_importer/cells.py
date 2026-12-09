@@ -5,6 +5,7 @@ Kept free of Selenium so the safety rules are unit-tested directly.
 
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -127,11 +128,7 @@ def parse_picker_date(value: str) -> date:
     return datetime.strptime(" ".join(value.split()), "%d %b %Y").date()
 
 
-def map_week(picker_value: str, headings: list[str]) -> dict[date, int]:
-    """Map the seven day columns to full dates, or raise. Never assumes a fixed weekday column."""
-    start = parse_picker_date(picker_value)
-    if len(headings) != 7:
-        raise ValueError(f"expected 7 day headings, found {len(headings)}")
+def _map_columns(start: date, headings: list[str]) -> dict[date, int]:
     mapping: dict[date, int] = {}
     for offset, heading in enumerate(headings):
         day = start + timedelta(days=offset)
@@ -140,6 +137,23 @@ def map_week(picker_value: str, headings: list[str]) -> dict[date, int]:
             raise ValueError(f"heading {heading!r} does not match {day:%a %d %b %Y}")
         mapping[day] = offset
     return mapping
+
+
+def map_week(picker_value: str, headings: list[str]) -> dict[date, int]:
+    """Map the seven day columns to full dates, or raise. Never assumes a fixed weekday column."""
+    start = parse_picker_date(picker_value)
+    if len(headings) != 7:
+        raise ValueError(f"expected 7 day headings, found {len(headings)}")
+    return _map_columns(start, headings)
+
+
+def map_month(picker_value: str, headings: list[str]) -> dict[date, int]:
+    """Month View: map every day column of the month shown (picker reads e.g. "Dec 2026"), or raise."""
+    first = datetime.strptime(" ".join(picker_value.split()), "%b %Y").date()
+    days = calendar.monthrange(first.year, first.month)[1]
+    if len(headings) != days:
+        raise ValueError(f"expected {days} day headings for {first:%b %Y}, found {len(headings)}")
+    return _map_columns(first, headings)
 
 
 # --- popup ----------------------------------------------------------------------------------------
