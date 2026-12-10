@@ -19,7 +19,7 @@ from QuickHR.roster_importer.browser import chromium_paths, has_display
 from QuickHR.roster_importer.config import load_config
 from QuickHR.roster_importer.export import to_xlsx
 from QuickHR.roster_importer.identity import (
-    Alias, PreviewResolver, Resolver, load_directory_csv, read_workbook_map,
+    Alias, PreviewResolver, Resolver, read_workbook_map,
 )
 from QuickHR.roster_importer.journal import JOURNAL_DIR, Journal
 from QuickHR.roster_importer.parser import default_sheet, list_sheets, parse_workbook, year_from_sheet_name
@@ -28,6 +28,7 @@ from QuickHR.roster_importer.rules import DEFAULT_DATE_RULES, rule_for
 from QuickHR.roster_importer.runner import (
     MODE_APPLY, MODE_VALIDATE, Progress, RunRejected, RunRequest, Runner, run_discovery,
 )
+from QuickHR.roster_importer.templates import TEMPLATES
 
 P = "rrs."  # session-state prefix for this page
 LOCAL = has_display()  # a Mac with a screen: Chrome opens in a window you can see
@@ -39,6 +40,7 @@ FRIENDLY = {
     "UNKNOWN": "❓ Check in QuickHR", "CANCELLED": "⏹ Not done (stopped)",
 }
 
+_, corner = st.columns([5, 1])  # top right: the "Shift names" button, filled in below
 st.markdown(
     "<style>"
     ".rrs-hero {border-left: 6px solid #7d9b6a; background: rgba(125,155,106,0.10); padding: 1rem 1.3rem;"
@@ -47,8 +49,8 @@ st.markdown(
     ".rrs-step {font-weight: 700; font-size: 1.2rem; color: #5f7d4e; margin: 1.3rem 0 0.4rem;}"
     "</style>"
     '<div class="rrs-hero"><h1>QuickHR Roster Importer</h1>'
-    "<p>1. Upload the roster &nbsp;·&nbsp; 2. Test run (checks everything, saves nothing) &nbsp;·&nbsp; 3. Press the green "
-    "button. You can watch Chrome add every shift.</p></div>",
+    "<p>1. Upload the roster &nbsp;·&nbsp; 2. Test run (checks everything, saves nothing), then confirm and add the "
+    "shifts. You can watch Chrome add every shift.</p></div>",
     unsafe_allow_html=True,
 )
 
@@ -68,6 +70,38 @@ def step(text: str) -> None:
 def job_active() -> bool:
     job = ss("job")
     return bool(job and job["thread"].is_alive())
+
+
+# --- Shift names (top right) --------------------------------------------------------------------------
+# Shifts are picked in QuickHR by their exact name. When a shift is renamed in QuickHR (Manage Shifts), type the new
+# name here so the importer can still find it. Times are fixed in the importer and can't be changed here.
+shift_names: dict[str, str] = ss("shift_names", local_store.load_shift_names() if LOCAL else {})
+with corner.popover(f"✏️ Shift names{f' ({len(shift_names)} changed)' if shift_names else ''}", width="stretch"):
+    st.caption("If a shift is renamed in QuickHR (**Manage Shifts**), change its name here to match exactly. "
+               "Times can't be changed here." + ("" if LOCAL else " On the website this lasts until the app restarts."))
+    names_df = pd.DataFrame([{"Shift ID": t.full_code, "Name in QuickHR": shift_names.get(t.code, t.name),
+                              "Time": f"{t.start}–{t.end}"} for t in TEMPLATES.values()])
+    edited_names = st.data_editor(names_df, hide_index=True, width="stretch", disabled=["Shift ID", "Time"],
+                                  key=P + "names_" + "|".join(f"{k}={v}" for k, v in sorted(shift_names.items())))
+    typed = {t.code: " ".join(str(v or "").split())
+             for t, v in zip(TEMPLATES.values(), edited_names["Name in QuickHR"])}
+    n1, n2 = st.columns(2)
+    if n1.button("Save names", type="primary", disabled=job_active(), width="stretch"):
+        if not all(typed.values()):
+            st.error("Every shift needs a name.")
+        elif len({v.casefold() for v in typed.values()}) != len(typed):
+            st.error("Two shifts have the same name.")
+        else:
+            changed = {code: name for code, name in typed.items() if name != TEMPLATES[code].name}
+            put("shift_names", changed)
+            if LOCAL:
+                local_store.save_shift_names(changed)
+            st.rerun()
+    if n2.button("Back to the usual names", disabled=job_active() or not shift_names, width="stretch"):
+        put("shift_names", {})
+        if LOCAL:
+            local_store.save_shift_names({})
+        st.rerun()
 
 
 config = load_config()
@@ -128,9 +162,8 @@ if parsed is None or parsed.sheet_name != sheet or parsed.year != int(year):
 if not parsed.dates:
     st.error("Couldn't find the dates in row 1 of this sheet. Use the advanced page to see why.")
     st.stop()
-st.caption(f"Sheet **{sheet}** · {parsed.dates[0]:%d %b} – {parsed.dates[-1]:%d %b %Y} · {len(parsed.slots)} names found")
 
-# --- 2. Staff list -------------------------------------------------------------------------------------
+# --- Staff IDs (from the Employee Map) ----------------------------------------------------------------
 directory = ss("directory") or (local_store.load_staff() if LOCAL else None)
 aliases: list[Alias] = ss("aliases") if ss("aliases") is not None else (local_store.load_aliases() if LOCAL else [])
 put("directory", directory)
@@ -141,87 +174,21 @@ all_aliases = [*aliases, *(a for a in workbook_map if a.source_name.casefold() n
 
 # Team rule: when the roster has an Employee Map, only mapped names are used; nobody is matched by name guessing.
 resolver = Resolver(directory, all_aliases, map_only=bool(workbook_map))
-plan = build_plan(parsed, resolver, DEFAULT_DATE_RULES, {}, company_id or "unset")
-unresolved_names = sorted({r.names[0] for r in plan.review if r.category in ("UNRESOLVED", "AMBIGUOUS", "INVALID_ALIAS")})
+plan = build_plan(parsed, resolver, DEFAULT_DATE_RULES, {}, company_id or "unset", shift_names)
+st.caption(f"Sheet **{sheet}** · {parsed.dates[0]:%d %b} – {parsed.dates[-1]:%d %b %Y} · "
+           f"{len(parsed.slots)} names found"
+           + (f" · Employee Map: {len(workbook_map)} people (only names in the map are used)" if workbook_map else ""))
 
-step("② Staff IDs" + (" ✓" if not unresolved_names else ""))
-if workbook_map:
-    st.caption(f"Using the **Employee Map** sheet in your roster for {len(workbook_map)} people "
-               "(found in QuickHR by their ID). Only names in the map are used.")
-not_mapped = sorted({r.names[0] for r in plan.review if r.category == "NOT_MAPPED"})
-if not_mapped:
-    st.warning(f"**Not in the Employee Map, so skipped ({len(not_mapped)}):** {', '.join(not_mapped)}. "
-               "Add them to the map to include their shifts, otherwise add those shifts by hand. "
-               "Everyone else's shifts go ahead as normal.")
-not_in_quickhr = sorted({r.names[0] for r in plan.review if r.category == "NOT_IN_QUICKHR"})
-if not_in_quickhr:
-    st.caption(f"Marked **not in QuickHR** in the Employee Map: {', '.join(not_in_quickhr)}. Their shifts are listed "
-               "to do by hand and don't hold back anyone else's.")
-if unresolved_names and not workbook_map:
-    st.caption("Someone isn't in QuickHR yet? Put their name in the Employee Map with **NOT IN QUICKHR** as the ID. "
-               "Otherwise every half-day shift on the dates they work is held back, in case the name is someone else.")
-c1, c2 = st.columns([1, 1]) if unresolved_names or not workbook_map else (st.expander("Staff list (optional)"), st.container())
-with c1:
-    can_browse = RUN_HERE and config.has_credentials and bool(company_id) and not job_active()
-    if st.button("Load staff list from QuickHR" if not directory else "Reload staff list from QuickHR",
-                 disabled=not can_browse, help="Chrome opens, logs in and reads the staff list. Nothing is changed."):
-        progress, stop, otp, holder = Progress(), threading.Event(), queue.Queue(), {}
-
-        def discover() -> None:
-            holder["directory"] = run_discovery(site_factory, config.email, config.password, company_id, progress, otp)
-
-        thread = threading.Thread(target=discover, daemon=True, name="quickhr-staff")
-        thread.start()
-        put("job", {"thread": thread, "progress": progress, "stop": stop, "otp": otp, "mode": "STAFF", "holder": holder,
-                    "finalised": False})
-    if directory:
-        st.caption(f"{len(directory.employees)} staff ({directory.source})")
-with c2:
-    with st.expander("…or upload a staff list CSV (Staff ID, Full Name)"):
-        csv_upload = st.file_uploader("Staff list CSV", type=["csv"], label_visibility="collapsed")
-        if csv_upload is not None and csv_upload.file_id != ss("csv_id"):
-            try:
-                directory = load_directory_csv(csv_upload.getvalue(), csv_upload.name)
-                put("directory", directory)
-                put("csv_id", csv_upload.file_id)
-                if LOCAL:
-                    local_store.save_staff(directory)
-                st.rerun()
-            except ValueError as exc:
-                st.error(str(exc))
-
-if directory and unresolved_names:
-    st.markdown(f"**{len(unresolved_names)} name(s) in the roster don't match QuickHR exactly.** "
-                "Pick the right person for each (leave blank to skip them). This is remembered next time.")
-    choices = [f"{e.name} ({e.staff_id})" for e in sorted(directory.employees, key=lambda e: e.name.casefold())]
-    by_label = {f"{e.name} ({e.staff_id})": e for e in directory.employees}
-    fix_df = pd.DataFrame({"Name in roster": unresolved_names, "QuickHR person": [None] * len(unresolved_names)})
-    edited = st.data_editor(
-        fix_df, hide_index=True, width="stretch", key=P + f"fix_{len(aliases)}",
-        disabled=["Name in roster"],
-        column_config={"QuickHR person": st.column_config.SelectboxColumn(options=choices, width="large")},
-    )
-    picked = [(r["Name in roster"], r["QuickHR person"]) for _, r in edited.iterrows() if r["QuickHR person"]]
-    if picked and st.button("Save these matches"):
-        new = [*aliases, *(Alias(name, by_label[label].staff_id, by_label[label].name) for name, label in picked)]
-        put("aliases", new)
-        if LOCAL:
-            local_store.save_aliases(new)
-        st.rerun()
-elif unresolved_names:
-    st.info(f"{len(unresolved_names)} name(s) have no QuickHR ID yet. **Test run** below looks them up in QuickHR "
-            "for you (nothing is changed). You can also load the staff list now, or add an 'Employee Map' sheet "
-            "with name and employee_id to the roster.")
-
-# --- 3. Check and go -------------------------------------------------------------------------------------
-step("③ Put the shifts into QuickHR")
+# --- 2. Check and go -------------------------------------------------------------------------------------
+step("② Put the shifts into QuickHR")
 days = st.multiselect("Only these days (leave empty for all days)", parsed.dates, format_func=lambda d: f"{d:%a %d %b}")
 write_set = [a for a in plan.ready if not days or a.day in days]
 # Without a staff list, names with no ID are not "skipped" yet: Test run looks them up first.
 lookup_needed = directory is None and any(r.category == "UNRESOLVED" for r in plan.review)
 pending = []
 if lookup_needed:
-    preview = build_plan(parsed, PreviewResolver(None, all_aliases), DEFAULT_DATE_RULES, {}, company_id or "unset")
+    preview = build_plan(parsed, PreviewResolver(None, all_aliases), DEFAULT_DATE_RULES, {}, company_id or "unset",
+                         shift_names)
     pending = [a for a in preview.ready if a.staff_id.startswith("?") and (not days or a.day in days)]
 attention = [a for a in plan.assignments if a.status == BLOCKED and (not days or a.day in days)]
 skipped_names = [r for r in plan.review if r.category != "CONFLICT" and (not days or r.day in days)
@@ -253,6 +220,10 @@ def shift_row(a) -> dict:
 def why_skipped(r) -> str:
     if r.category == "MANUAL_ONLY":
         return "rehearsal day – do by hand"
+    if r.category == "NOT_MAPPED":
+        return "not in the Employee Map – add them to the map, or do by hand"
+    if r.category == "NOT_IN_QUICKHR":
+        return "marked NOT IN QUICKHR in the Employee Map – do by hand"
     return "name not found in QuickHR's staff list" if directory else "name not matched to QuickHR"
 
 
@@ -282,15 +253,26 @@ if not config.allow_live:
 if not write_set:
     blockers.append("no shifts to add")
 
+# Adding shifts for real needs three ticks, each one unlocking the next. They clear after every run.
+CONFIRMS = (
+    "I've done a Test run, or checked the shifts and the skipped list above",
+    f"Yes, add these {len(write_set)} shifts to {S.COMPANY_NAME}",
+    "I understand this saves to QuickHR for real. The importer never edits or deletes, so a wrong shift has to be "
+    "removed by hand in QuickHR",
+)
 if st.session_state.pop(P + "reset_confirm", False):
-    st.session_state.pop(P + "confirm", None)
-confirm = st.checkbox(f"Yes, add these {len(write_set)} shifts to {S.COMPANY_NAME}", key=P + "confirm",
-                      disabled=bool(blockers) or job_active())
+    for i in range(len(CONFIRMS)):
+        st.session_state.pop(P + f"confirm{i}", None)
+st.markdown("**To add the shifts for real, tick all three:**")
+confirm = True
+for i, text in enumerate(CONFIRMS):
+    locked = bool(blockers) or job_active() or not confirm  # each tick unlocks the next
+    confirm = st.checkbox(text, key=P + f"confirm{i}", disabled=locked) and confirm
 
 
 def start(mode: str) -> None:
     digest = inputs_digest(ss("wb_sha"), sheet, int(year), directory, all_aliases, DEFAULT_DATE_RULES, {}, company_id,
-                           [a.key for a in write_set])
+                           [a.key for a in write_set], shift_names)
     approval = freeze(digest, company_id, [a.key for a in write_set],
                       sorted({a.day.isoformat() for a in write_set if rule_for(a.day, DEFAULT_DATE_RULES).kind.value != "STANDARD"}))
     cell_plan: dict = {}
@@ -321,7 +303,7 @@ def start_test_with_lookup() -> None:
         if found is None:
             return
         holder["directory"] = found
-        looked_up = build_plan(parsed, Resolver(found, all_aliases), DEFAULT_DATE_RULES, {}, company_id)
+        looked_up = build_plan(parsed, Resolver(found, all_aliases), DEFAULT_DATE_RULES, {}, company_id, shift_names)
         items = [a for a in looked_up.ready if not chosen or a.day in chosen]
         missing = len({r.names[0] for r in looked_up.review if r.category in ("UNRESOLVED", "AMBIGUOUS")})
         progress.note(f"Matched names: {len(items)} shift(s) to check; {missing} name(s) not found in QuickHR")

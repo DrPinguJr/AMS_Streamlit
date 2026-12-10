@@ -6,9 +6,14 @@
    The first time, a Terminal window asks for your QuickHR email and password and whether writing
    is allowed. They are saved only on this Mac in `.streamlit/secrets.toml`.
 2. The page opens at <http://localhost:8501/roster-importer>.
-3. Upload the roster → press **Load staff list from QuickHR** (first time only) → match any names it
-   couldn't find → tick **Yes, add these N shifts** → press **▶ Add N shifts to QuickHR**.
+3. Upload the roster (with its **Employee Map** sheet) → press **Test run** → tick the three confirmations
+   in order → press **▶ Add N shifts to QuickHR**.
 4. Chrome opens on your screen and you watch it add each shift. Download the Excel report at the end.
+
+If a shift is renamed in QuickHR (**Manage Shifts**), press **✏️ Shift names** at the top right of the page
+and type the new name exactly as QuickHR shows it. Shifts are picked by their exact name, so an old name makes
+those shifts fail ("no dropdown option equals …"). Times can't be changed there. On a Mac or PC the names are
+remembered in `.quickhr_local/`; on the website they last until the app restarts.
 
 On a Mac, QuickHR runs always use a visible Chrome window.
 

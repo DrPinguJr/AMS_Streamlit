@@ -19,6 +19,7 @@ PAGE = str(Path(__file__).resolve().parents[1] / "QuickHR/pages/Roster_Importer.
 def no_saved_files(monkeypatch, tmp_path):
     monkeypatch.setattr(local_store, "STAFF", tmp_path / "staff.csv")
     monkeypatch.setattr(local_store, "ALIASES", tmp_path / "aliases.csv")
+    monkeypatch.setattr(local_store, "SHIFT_NAMES", tmp_path / "shift_names.json")
     monkeypatch.setattr(local_store, "LOCAL_DIR", tmp_path)
 
 
@@ -35,7 +36,6 @@ def page(with_staff: bool) -> AppTest:
 def test_without_staff_list_it_still_offers_a_test_run_and_a_roster_check() -> None:
     app = page(with_staff=False)
     assert not app.exception, [e.value for e in app.exception]
-    assert any("Test run** below looks them up" in i.value for i in app.info)
     assert any("without a QuickHR ID yet" in i.value for i in app.info)
     assert {m.label: m.value for m in app.metric}["Shifts to add"] == "0"
     (test,) = [b for b in app.button if b.label.startswith("Test run")]
@@ -69,6 +69,40 @@ def test_with_staff_list_shows_counts_and_never_writes_on_rerun() -> None:
     app.run()
     assert app.session_state["rrs.journal"].entries == {}
     assert "rrs.job" not in app.session_state or app.session_state["rrs.job"] is None
+
+
+def test_adding_for_real_needs_three_ticks_in_order(monkeypatch) -> None:
+    from QuickHR.roster_importer import browser
+
+    monkeypatch.setattr(browser, "has_display", lambda: True)
+    monkeypatch.setenv("QUICKHR_EMAIL", "ops@example.test")
+    monkeypatch.setenv("QUICKHR_PASSWORD", "not-a-real-password")
+    monkeypatch.setenv("QUICKHR_ALLOW_LIVE", "true")
+    app = page(with_staff=True)
+    assert not app.exception, [e.value for e in app.exception]
+    assert not any(h.value.startswith("② Staff IDs") for h in app.markdown)  # the old staff step is gone
+    ticks = [c for c in app.checkbox if c.key and c.key.startswith("rrs.confirm")]
+    assert len(ticks) == 3 and [c.disabled for c in ticks] == [False, True, True]
+    go = lambda: next(b for b in app.button if b.label.startswith("▶"))  # noqa: E731
+    for i in range(3):
+        assert go().disabled
+        app.checkbox(key=f"rrs.confirm{i}").check().run()
+    if not go().disabled:  # only blocked here when the test machine itself has no Chrome
+        assert all(c.value for c in app.checkbox if c.key and c.key.startswith("rrs.confirm"))
+    app.checkbox(key="rrs.confirm0").uncheck().run()
+    assert go().disabled
+    assert app.session_state["rrs.journal"].entries == {}
+
+
+def test_renamed_shift_names_are_used_and_remembered() -> None:
+    names = {"NFS": "GBTB-NORMAL-FT (new name)"}
+    local_store.save_shift_names(names)
+    assert local_store.load_shift_names() == names
+    app = page(with_staff=True)
+    assert not app.exception, [e.value for e in app.exception]
+    assert app.session_state["rrs.shift_names"] == names
+    shown = " ".join(" ".join(map(str, d.value["Shift"])) for d in app.dataframe if "Shift" in d.value)
+    assert "GBTB-NORMAL-FT (new name)" in shown and "GBTB-NORMAL-AM" in shown
 
 
 def test_login_setup_writes_valid_toml_and_keeps_other_keys(monkeypatch, tmp_path) -> None:

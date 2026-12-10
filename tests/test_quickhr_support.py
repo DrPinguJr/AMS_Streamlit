@@ -255,3 +255,17 @@ def test_shifts_are_done_one_person_at_a_time() -> None:
     assert [(a.matched_name, a.day.isoformat()) for a in plan.ready] == [
         ("Alice Example", "2026-12-21"), ("Alice Example", "2026-12-28"),
         ("Bala Sample", "2026-12-20"), ("Bala Sample", "2026-12-28")]
+
+
+def test_a_shift_renamed_in_quickhr_is_looked_for_by_its_new_name() -> None:
+    from QuickHR.roster_importer.approval import inputs_digest
+
+    _, plan = plan_for({"F5": "Alice Example"}, shift_names={"NAS": "GBTB-NORMAL-( 10am to 4pm )"})
+    (item,) = plan.ready
+    assert item.code == "NAS" and (item.start, item.end) == ("10:00", "16:00")  # times never change
+    assert item.template_name == "GBTB-NORMAL-( 10am to 4pm )"
+    assert item.label == "Pjt - Bokseng (gbtb) - GBTB-NORMAL-( 10am to 4pm )"
+    _, usual = plan_for({"F5": "Alice Example"})
+    assert usual.ready[0].template_name == "GBTB-NORMAL-AM" and usual.ready[0].key == item.key
+    digest = lambda names: inputs_digest("w", "s", 2026, None, [], {}, {}, "c", [item.key], names)  # noqa: E731
+    assert digest({"NAS": "x"}) != digest(None)  # renaming asks for the confirmation again

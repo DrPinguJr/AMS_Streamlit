@@ -24,10 +24,11 @@ def directory(extra: dict[str, str] | None = None) -> Directory:
     return Directory([Employee(i, n) for n, i in {**PEOPLE, **(extra or {})}.items()])
 
 
-def plan_for(cells: dict, aliases=(), directory_obj: Directory | None = None, rules=None, **build_kwargs):
+def plan_for(cells: dict, aliases=(), directory_obj: Directory | None = None, rules=None, shift_names=None,
+             **build_kwargs):
     parsed = parse_workbook(build_roster(cells, **build_kwargs), build_kwargs.get("sheet_name", "Roster Dec 2026"))
     resolver = Resolver(directory_obj or directory(), list(aliases))
-    return parsed, build_plan(parsed, resolver, rules or DEFAULT_DATE_RULES, {}, COMPANY)
+    return parsed, build_plan(parsed, resolver, rules or DEFAULT_DATE_RULES, {}, COMPANY, shift_names)
 
 
 def codes(plan, staff_id: str, iso: str) -> list[str]:

@@ -48,6 +48,7 @@ class PlannedAssignment:
     reason: str
     status: str = READY
     name_checked: bool = True  # False: match by staff ID in QuickHR and use the name shown there
+    shift_name: str = ""  # the template's name in QuickHR when the operator has renamed it ("" = the usual name)
 
     @property
     def template_code(self) -> str:
@@ -55,7 +56,7 @@ class PlannedAssignment:
 
     @property
     def template_name(self) -> str:
-        return TEMPLATES[self.code].name if self.code else ""
+        return self.shift_name or (TEMPLATES[self.code].name if self.code else "")
 
     @property
     def manual_adjustment(self) -> bool:
@@ -107,7 +108,9 @@ def build_plan(
     rules: dict[str, DateRule],
     label_overrides: dict[str, str],
     company_id: str,
+    shift_names: dict[str, str] | None = None,
 ) -> Plan:
+    """``shift_names``: code -> template name, for templates renamed in QuickHR (times never change here)."""
     plan = Plan(company_id)
     groups: dict[tuple[str, date], list[tuple[SourceSlot, Resolution]]] = {}
     unresolved_dates: set[date] = set()
@@ -169,6 +172,10 @@ def build_plan(
 
         for code in decision.codes:
             template = TEMPLATES[code]
+            renamed = (shift_names or {}).get(code, "").strip()
+            label = label_for(code, label_overrides)
+            if renamed and not (label_overrides or {}).get(code, "").strip():
+                label = f"{PROJECT} - {renamed}"
             # Floater halves keep only their own source cells for traceability.
             own = slots
             if code in ("FAS", "FPS"):
@@ -179,11 +186,11 @@ def build_plan(
                     key=assignment_key(company_id, staff_id, day, code),
                     company_id=company_id, staff_id=staff_id, matched_name=matched, day=day, role=roles,
                     periods=tuple(dict.fromkeys(s.period.value for s in own)), code=code,
-                    label=label_for(code, label_overrides), start=template.start, end=template.end,
+                    label=label, start=template.start, end=template.end,
                     stations=tuple(dict.fromkeys(s.station for s in own)), source_cells=tuple(s.cell for s in own),
                     source_names=tuple(dict.fromkeys(s.raw_name for s in own)), day_kind=rule.kind.value,
                     flags=tuple(decision.flags), reason=_reason(code, rule, own),
-                    name_checked=all(r.name_checked for _, r in items),
+                    name_checked=all(r.name_checked for _, r in items), shift_name=renamed,
                 )
             )
 

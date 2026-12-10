@@ -37,6 +37,7 @@ def inputs_digest(
     label_overrides: dict[str, str],
     company_id: str,
     selected_keys: list[str] | tuple[str, ...],
+    shift_names: dict[str, str] | None = None,
 ) -> str:
     payload = {
         "workbook": workbook_sha,
@@ -47,6 +48,7 @@ def inputs_digest(
         "rules": rules_to_json(rules),
         "labels": sorted(label_overrides.items()),
         "templates": sorted((t.code, t.name, t.start, t.end) for t in TEMPLATES.values()),
+        "shift_names": sorted((shift_names or {}).items()),
         "company": company_id,
         "selected": sorted(selected_keys),
     }

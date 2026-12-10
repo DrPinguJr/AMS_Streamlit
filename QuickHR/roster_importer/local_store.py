@@ -1,9 +1,10 @@
-"""Remember the staff list and name fixes on this computer only (git-ignored .quickhr_local/)."""
+"""Remember the staff list, name fixes and renamed shifts on this computer only (git-ignored .quickhr_local/)."""
 
 from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from .identity import Alias, Directory, Employee, aliases_to_csv, load_aliases_c
 LOCAL_DIR = Path(__file__).resolve().parents[2] / ".quickhr_local"
 STAFF = LOCAL_DIR / "staff.csv"
 ALIASES = LOCAL_DIR / "aliases.csv"
+SHIFT_NAMES = LOCAL_DIR / "shift_names.json"
 
 
 def _write(path: Path, data: bytes) -> None:
@@ -51,4 +53,18 @@ def save_aliases(aliases: list[Alias]) -> None:
     _write(ALIASES, aliases_to_csv(aliases))
 
 
-__all__ = ["Employee", "load_staff", "save_staff", "load_aliases", "save_aliases", "LOCAL_DIR"]
+def load_shift_names() -> dict[str, str]:
+    """Shift code -> its name in QuickHR, only for shifts renamed there."""
+    try:
+        data = json.loads(SHIFT_NAMES.read_text(encoding="utf-8")) if SHIFT_NAMES.exists() else {}
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if str(v).strip()} if isinstance(data, dict) else {}
+
+
+def save_shift_names(names: dict[str, str]) -> None:
+    _write(SHIFT_NAMES, json.dumps(names, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+__all__ = ["Employee", "load_staff", "save_staff", "load_aliases", "save_aliases", "load_shift_names",
+           "save_shift_names", "LOCAL_DIR"]
