@@ -34,8 +34,7 @@ TEMPLATES: dict[str, Template] = {
         Template("NAS", "GBTB-NORMAL-AM", "10:00", "16:00"),
         Template("NPS", "GBTB-NORMAL-PM", "15:00", "21:00"),
         Template("NFS", "GBTB-NORMAL-FT", "10:00", "21:00"),
-        # The NSAS label still says 3pm; the real end time is 15:30.
-        Template("NSAS", "GBTB-NORMAL-( 9am to 3pm )", "09:00", "15:30"),
+        Template("NSAS", "GBTB-NORMAL-( 9am to 3.30pm )", "09:00", "15:30"),  # renamed from "9am to 3pm" in Dec 2026
         Template("NSPS", "GBTB-NORMAL-( 2.30pm to 9pm )", "14:30", "21:00"),
         Template("NSFS", "GBTB-NORMAL-( 9am to 9pm )", "09:00", "21:00"),
         Template("MAS", "GBTB-MASCOT-AM", "10:00", "16:00"),

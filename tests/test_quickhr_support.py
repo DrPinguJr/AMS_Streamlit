@@ -126,8 +126,8 @@ def test_picker_label_parsing() -> None:
 
 def test_option_matching_is_exact_after_case_and_space_only() -> None:
     label = label_for("NSAS")
-    assert label == "Pjt - Bokseng (gbtb) - GBTB-NORMAL-( 9am to 3pm )"
-    options = ["PJT - BOKSENG (GBTB) -  GBTB-NORMAL-( 9am to 3pm )", "Pjt - Bokseng (gbtb) - GBTB-NORMAL-(9am to 3pm)"]
+    assert label == "Pjt - Bokseng (gbtb) - GBTB-NORMAL-( 9am to 3.30pm )"
+    options = ["PJT - BOKSENG (GBTB) -  GBTB-NORMAL-( 9am to 3.30pm )", "Pjt - Bokseng (gbtb) - GBTB-NORMAL-(9am to 3.30pm)"]
     assert pick_option(options, label) == 0
     with pytest.raises(LookupError):
         pick_option([label, label.upper()], label)  # duplicate
