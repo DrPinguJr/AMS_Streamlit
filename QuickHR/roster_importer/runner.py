@@ -143,6 +143,7 @@ class Progress:
     total: int = 0
     done: int = 0
     current: str = ""
+    stopped_at: str = ""  # the first shift not reached when a run ends early, e.g. "Alice Tan (AMS_00001) · Thu 17 Dec"
     message: str = ""
     results: dict[str, tuple[str, str]] = field(default_factory=dict)
     log: list[str] = field(default_factory=list)
@@ -173,7 +174,8 @@ class Progress:
         with self.lock:
             return {
                 "state": self.state, "mode": self.mode, "total": self.total, "done": self.done,
-                "current": self.current, "message": self.message, "results": dict(self.results),
+                "current": self.current, "stopped_at": self.stopped_at, "message": self.message,
+                "results": dict(self.results),
                 "log": list(self.log), "observed_labels": dict(self.observed_labels), "frame": self.frame,
             }
 
@@ -304,6 +306,12 @@ class Runner:
                                f"({_where(exc)}; full details in the Terminal window)")
             _print_traceback(exc)
         finally:
+            missing = [item for item in ordered if item.key not in self.progress.results]
+            if missing:
+                first = missing[0]
+                self.progress.set(stopped_at=f"{first.matched_name} ({first.staff_id}) · {first.day:%a %d %b}")
+                self.progress.note(f"Stopped at {first.matched_name} ({first.staff_id}), {first.day:%a %d %b}: "
+                                   f"{len(missing)} shift(s) from there on were not reached")
             for item in ordered:
                 if item.key not in self.progress.results:
                     note = "not attempted: run ended early"
@@ -327,6 +335,7 @@ class Runner:
             item = next(i for i in ordered if i.key == key)
             self._reconcile(site, item)
 
+        people = list(dict.fromkeys(item.staff_id for item in ordered))
         for item in ordered:
             if item.key in self.progress.results:
                 continue
@@ -338,7 +347,8 @@ class Runner:
             if entry and entry.status in DONE:
                 self.progress.result(item.key, entry.status, f"already recorded: {entry.note}")
                 continue
-            self.progress.set(current=f"{item.day:%a %d %b} · {item.matched_name} ({item.staff_id}) · {item.code}")
+            self.progress.set(current=f"{item.matched_name} ({item.staff_id}) · {item.day:%a %d %b} · {item.code} "
+                                      f"(person {people.index(item.staff_id) + 1} of {len(people)})")
             try:
                 status, note = self._process(site, item)
             except ItemProblem as exc:

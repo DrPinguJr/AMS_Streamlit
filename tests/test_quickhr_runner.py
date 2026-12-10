@@ -395,6 +395,29 @@ def test_closing_chrome_stops_the_run_instead_of_failing_every_shift(floaters) -
     assert statuses(progress, floaters) == ["CANCELLED"] * len(floaters) and site.clicks == 0
 
 
+def test_a_run_that_ends_early_says_where_it_stopped(floaters) -> None:
+    class ClosesAfterOne(FakeSite):
+        calls = 0
+
+        def read_cards(self, staff_id, name, day):
+            ClosesAfterOne.calls += 1
+            if ClosesAfterOne.calls > 1:
+                raise type("NoSuchWindowException", (Exception,), {})("no such window: target window already closed")
+            return super().read_cards(staff_id, name, day)
+
+    progress, _ = run(ClosesAfterOne(), floaters, mode=MODE_VALIDATE, allow_live=False)
+    second = floaters[1]
+    assert statuses(progress, floaters) == ["READY", "CANCELLED"]
+    assert progress.stopped_at == f"Evan Fixture ({second.staff_id}) · {second.day:%a %d %b}"
+    assert any("Stopped at Evan Fixture" in line and "1 shift(s) from there on were not reached" in line
+               for line in progress.log)
+
+
+def test_a_finished_run_has_no_stopping_point(one_item) -> None:
+    progress, _ = run(FakeSite(), one_item)
+    assert progress.stopped_at == ""
+
+
 def test_an_unexpected_error_names_the_stage_and_keeps_partial_results(floaters, capsys) -> None:
     class BrokenSite(FakeSite):
         calls = 0

@@ -63,7 +63,10 @@ class PlannedAssignment:
 
     @property
     def sort_key(self) -> tuple:
-        return (week_start(self.day), self.matched_name.casefold(), self.staff_id, self.day, self.start, self.code)
+        # One person at a time (A to Z) within each month: Month View shows the whole month, and if a run stops
+        # part-way it is clear which person it reached.
+        return ((self.day.year, self.day.month), self.matched_name.casefold(), self.staff_id, self.day, self.start,
+                self.code)
 
 
 @dataclass(frozen=True)

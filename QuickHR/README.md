@@ -186,6 +186,10 @@ once per month instead of once per week. Week View leaves people out in some wee
 people in Month View. (`month_view_first = False` in the browser adapter goes back to Week View, switching to
 Month View only when someone is missing.)
 
+Shifts are done one person at a time, A to Z, each person's shifts by date. While it runs, the page shows
+"Now: Name (ID) · date · shift (person 12 of 81)". If a run ends early, the summary says **Stopped at** with
+the name and date it had reached. Run the same file again to carry on; shifts already in QuickHR are skipped.
+
 ## Troubleshooting
 
 | Symptom | What to do |

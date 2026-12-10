@@ -246,3 +246,12 @@ def test_with_an_employee_map_only_mapped_names_are_used() -> None:
     skipped = {r.names[0]: r for r in plan.review if r.category == "NOT_MAPPED"}
     assert set(skipped) == {"Newbie Person", "Bala Sample"}  # Bala is not matched by name either
     assert all("not in the Employee Map" in r.reason for r in skipped.values())
+
+
+def test_shifts_are_done_one_person_at_a_time() -> None:
+    # Bala's first shift is the earliest date, but all of Alice's shifts come first (A to Z), each person by date.
+    _, plan = plan_for({"F5": "Bala Sample", "F6": "Bala Sample", "G5": "Alice Example", "G6": "Alice Example",
+                        "N5": "Bala Sample", "N6": "Bala Sample", "N7": "Alice Example", "N8": "Alice Example"})
+    assert [(a.matched_name, a.day.isoformat()) for a in plan.ready] == [
+        ("Alice Example", "2026-12-21"), ("Alice Example", "2026-12-28"),
+        ("Bala Sample", "2026-12-20"), ("Bala Sample", "2026-12-28")]

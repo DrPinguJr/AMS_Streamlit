@@ -381,6 +381,9 @@ def run_summary(job: dict, results: dict) -> None:
         lines.append(f"- Not in this run: **{by_hand}** shift(s) to do by hand (see “Do by hand” in the report).")
     if snap["message"] and snap["state"] in ("ERROR", "STOPPED"):
         lines.append(f"- Why it stopped: {snap['message']}")
+    if snap.get("stopped_at"):
+        lines.append(f"- Stopped at: **{snap['stopped_at']}**. That shift and the ones after it were not done. "
+                     "Run the same file again to carry on; shifts already in QuickHR are skipped.")
     problems = sum(counts.get(s, 0) for s in ("FAILED", "CONFLICT", "NEEDS_MANUAL_ADD", "UNKNOWN", "CANCELLED"))
     if problems:
         lines.append("\nNext: look at the rows that aren't ✅/☑️ in the table below, or download the report.")
@@ -460,7 +463,7 @@ job = ss("job")
 if job and job["mode"] in (MODE_APPLY, MODE_VALIDATE) and not job_active():
     results = job["progress"].snapshot()["results"]
     by_key = plan.by_key()
-    rows = [{"Result": FRIENDLY.get(status, status), "Date": f"{by_key[k].day:%a %d %b}", "Name": by_key[k].matched_name,
+    rows = [{"Name": by_key[k].matched_name, "Date": f"{by_key[k].day:%a %d %b}", "Result": FRIENDLY.get(status, status),
              "Shift": by_key[k].template_name, "Time": f"{by_key[k].start}–{by_key[k].end}", "Details": note}
             for k, (status, note) in results.items() if k in by_key]
     if rows:
