@@ -19,7 +19,8 @@ On a Mac, QuickHR runs always use a visible Chrome window.
 
 ## On a Windows PC (other staff)
 
-1. Copy this whole folder onto the PC (for example from a shared drive or a zip), anywhere the user can write.
+1. On the website's Roster Importer page, press **💻 Run on your PC → Download (zip)** and unzip it anywhere
+   the user can write (or copy this whole folder onto the PC).
    Google Chrome must be installed.
 2. Double-click **Start QuickHR.bat**. The first time it downloads Python and the packages into the folder
    (a few minutes, no admin rights needed), then asks for **that person's own QuickHR login** in the black

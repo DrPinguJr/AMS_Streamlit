@@ -40,7 +40,7 @@ FRIENDLY = {
     "UNKNOWN": "❓ Check in QuickHR", "CANCELLED": "⏹ Not done (stopped)",
 }
 
-_, corner = st.columns([5, 1])  # top right: the "Shift names" button, filled in below
+_, get_it, corner = st.columns([4, 1, 1])  # top right: "Run on your PC" and "Shift names", filled in below
 st.markdown(
     "<style>"
     ".rrs-hero {border-left: 6px solid #7d9b6a; background: rgba(125,155,106,0.10); padding: 1rem 1.3rem;"
@@ -70,6 +70,36 @@ def step(text: str) -> None:
 def job_active() -> bool:
     job = ss("job")
     return bool(job and job["thread"].is_alive())
+
+
+# --- Run on your own computer (top right) ---------------------------------------------------------------
+@st.cache_data(ttl=3600, show_spinner=False)
+def app_zip() -> bytes | None:
+    try:
+        from QuickHR.roster_importer.bundle import build_zip
+
+        return build_zip()
+    except Exception:  # noqa: BLE001 - e.g. Git not available here (a copy unzipped from this download)
+        return None
+
+
+with get_it.popover("💻 Run on your PC", width="stretch"):
+    st.markdown(
+        "Download this app and run it on your own **Windows PC or Mac**. Chrome then opens on your screen, "
+        "which is faster than the website.\n\n"
+        "**Windows:** right-click the zip → **Extract All** → open the folder → double-click **Start QuickHR.bat** "
+        "(if Windows warns you: **More info → Run anyway**). The first time it sets itself up for a few minutes, "
+        "then asks for **your own** QuickHR login. Google Chrome must be installed.\n\n"
+        "**Mac:** unzip it → **right-click Start QuickHR.command → Open → Open** (first time only). "
+        "Needs Python 3.10 or newer from python.org.\n\n"
+        "Keep the black (or Terminal) window open while you work. For a newer version, download again."
+    )
+    bundle = app_zip()
+    if bundle:
+        st.download_button("Download (zip)", bundle, f"QuickHR-Importer-{date.today():%Y%m%d}.zip", "application/zip",
+                           type="primary", width="stretch")
+    else:
+        st.caption("The download isn't available on this server right now.")
 
 
 # --- Shift names (top right) --------------------------------------------------------------------------

@@ -269,3 +269,27 @@ def test_a_shift_renamed_in_quickhr_is_looked_for_by_its_new_name() -> None:
     assert usual.ready[0].template_name == "GBTB-NORMAL-AM" and usual.ready[0].key == item.key
     digest = lambda names: inputs_digest("w", "s", 2026, None, [], {}, {}, "c", [item.key], names)  # noqa: E731
     assert digest({"NAS": "x"}) != digest(None)  # renaming asks for the confirmation again
+
+
+def test_the_download_zip_has_the_app_but_never_logins_or_staff_data(tmp_path) -> None:
+    import io
+    import zipfile
+
+    from QuickHR.roster_importer.bundle import build_zip, tracked_files
+
+    for rel, text in {"app.py": "x", "Start QuickHR.bat": "a\nb\n", "Start QuickHR.command": "#!/bin/bash\n",
+                      ".streamlit/secrets.toml": "QUICKHR_PASSWORD = 'no'", ".streamlit/config.toml": "[x]",
+                      ".quickhr_local/staff.csv": "id,name", "archive/old.md": "old", "tests/t.py": "t",
+                      ".env": "SECRET=1"}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    files = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file())
+    with zipfile.ZipFile(io.BytesIO(build_zip(tmp_path, files))) as z:
+        names = set(z.namelist())
+        assert names == {"QuickHR-Importer/app.py", "QuickHR-Importer/Start QuickHR.bat",
+                         "QuickHR-Importer/Start QuickHR.command", "QuickHR-Importer/.streamlit/config.toml"}
+        assert z.read("QuickHR-Importer/Start QuickHR.bat") == b"a\r\nb\r\n"
+        assert (z.getinfo("QuickHR-Importer/Start QuickHR.command").external_attr >> 16) & 0o777 == 0o755
+    real = tracked_files()  # the real repository: launchers in, no secrets
+    assert "Start QuickHR.bat" in real and "Start QuickHR.command" in real
+    assert not any(p.endswith("secrets.toml") or p.startswith(".quickhr_local/") for p in real)
